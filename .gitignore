@@ -1,0 +1,106 @@
+# ==========================================
+# Environment variables & secrets
+# ==========================================
+.env
+.env.*
+!.env.example
+!.env.template
+*.local
+
+# ==========================================
+# Python & Django (Backend)
+# ==========================================
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+.python-version
+!backend/.python-version
+
+# Distribution / packaging
+*.egg-info/
+*.egg
+.installed.cfg
+.eggs/
+develop-eggs/
+wheels/
+
+# Testing, coverage & linters
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+nosetests.xml
+coverage.xml
+
+# Django
+*.sqlite3
+*.sqlite3-journal
+db.sqlite3
+local_settings.py
+staticfiles/
+backend/**/media/
+*.pot
+*.mo
+
+# Celery
+celerybeat-schedule
+celerybeat-schedule.*
+celerybeat.pid
+
+# ==========================================
+# Node, React & Vite (Frontend)
+# ==========================================
+node_modules/
+dist/
+dist-ssr/
+build/
+.vite/
+.eslintcache
+*.tsbuildinfo
+coverage/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ==========================================
+# IDEs, Editors & OS
+# ==========================================
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+*.swp
+*.swo
+*~
+
+# macOS & Windows
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+desktop.ini

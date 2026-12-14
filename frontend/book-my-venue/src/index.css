@@ -1,0 +1,20 @@
+/* Import Tailwind v4 */
+@import "tailwindcss";
+
+/* Enable class-based Dark Mode (replaces darkMode: 'class') */
+@custom-variant dark (&:is(.dark *));
+
+/* (Optional) Set up your custom theme colors and fonts here */
+@theme {
+  --font-poppins: "Poppins", sans-serif;
+  --font-caveat: "Caveat", cursive;
+  
+  --color-theme-dark: #080716;
+  --color-theme-pink: #EA327A;
+  --color-theme-purple: #6C3FFF;
+}
+
+/* Keep your scrollbar hiding logic */
+body::-webkit-scrollbar {
+  display: none;
+}
