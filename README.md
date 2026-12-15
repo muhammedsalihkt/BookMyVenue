@@ -2,6 +2,8 @@
 
 A full-stack venue discovery, scheduling, and booking marketplace built with **Django REST Framework**, **React (Vite)**, **PostgreSQL**, **Redis**, **Razorpay**, and **Backblaze B2** private cloud storage.
 
+**Live Demo:** https://book-my-venue-fawn.vercel.app/
+
 Customers can search and filter approved event venues, inspect real-time availability across multiple booking modes (`FULL_DAY`, `HOURLY`, and `FIXED_SLOT`), place temporary slot holds backed by Redis, and pay booking advances through Razorpay. Verified venue owners manage spaces, pricing, operating hours, blocked periods, galleries, and reservations through a dedicated Owner Panel, while platform administrators oversee approvals, analytics, and refunds in **Django Unfold**.
 
 ---
@@ -16,7 +18,6 @@ Customers can search and filter approved event venues, inspect real-time availab
 - [Local Development Setup](#local-development-setup)
 - [Environment Variables](#environment-variables)
 - [Running Tests & Quality Checks](#running-tests--quality-checks)
-- [Deployment](#deployment)
 
 ---
 
@@ -31,12 +32,12 @@ Customers can search and filter approved event venues, inspect real-time availab
 - **Concurrency-Safe Checkout**:
   - 10-minute Redis booking holds (`BookingHoldService`) combined with PostgreSQL row-level locking (`SELECT ... FOR UPDATE` on `VenueUnit`) to prevent double bookings.
   - Automatic hold release on modal dismissal or payment failure (`POST /api/booking/release-hold/`).
-  - Server-side `Decimal` pricing calculation, Razorpay order creation, HMAC signature verification, and idempotent payment confirmation.
-- **Account & Reservation Management**: JWT authentication with refresh-token rotation & blacklisting, profile management with image uploads, and booking history with cancellation support.
+  - Server-side `Decimal` pricing calculation, Razorpay order creation, HMAC signature verification, idempotent payment confirmation, and a detailed booking confirmation modal.
+- **Account & Reservation Management**: JWT authentication with refresh-token rotation & blacklisting, profile management with automatic WebP image optimization, semantic amenity icon matching, and booking history with cancellation support.
 
 ### Venue Owner Panel
-- **Owner Onboarding Flow**: Authenticated customers can apply via `/list-your-venue` (with business, tax, and verification document uploads), track review status, and edit/resubmit if rejected.
-- **Multi-Unit Venue Management**: Create and edit venues with an interactive **Leaflet / OpenStreetMap** coordinate picker, custom amenities, venue rules, and multi-image galleries (with single cover-image enforcement).
+- **Owner Onboarding Flow**: Authenticated customers can apply via `/list-your-venue` (with business, tax, and PDF or auto-optimized WebP image verification document uploads), track review status, and edit/resubmit if rejected.
+- **Multi-Unit Venue Management**: Create and edit venues with an interactive **Leaflet / OpenStreetMap** coordinate picker, custom amenities, venue rules, and multi-image galleries (automatically converted to WebP with single cover-image enforcement).
 - **Per-Space Configuration**: Independently configure each `VenueUnit` with capacity, pricing (`base_price`, `security_deposit`, `advance_payment_percentage`), booking mode & buffer policies, 7-day operating hours, fixed slots, and maintenance blocked periods.
 - **Operations & Analytics**: Filter and manage bookings (`CONFIRMED`, `COMPLETED`, `CANCELLED`), inspect payment/status timelines, and view KPIs and 6-month revenue trends via **Recharts**.
 
@@ -52,7 +53,7 @@ Customers can search and filter approved event venues, inspect real-time availab
 | :--- | :--- |
 | **Backend** | Python 3.12.9, Django 6.0.11, Django REST Framework 3.18.3, SimpleJWT 5.5.1, `django-filter`, `django-cors-headers`, `django-unfold` |
 | **Database & Cache** | PostgreSQL (`psycopg2-binary`, `dj-database-url`), Redis (`django-redis`) |
-| **Payments & Storage** | Razorpay SDK (`razorpay`), Backblaze B2 / S3-compatible object storage (`django-storages[s3]`, `boto3`), WhiteNoise, Gunicorn |
+| **Payments & Storage** | Razorpay SDK (`razorpay`), Backblaze B2 / S3-compatible object storage (`django-storages[s3]`, `boto3`), Pillow (WebP image optimization), WhiteNoise, Gunicorn |
 | **Frontend** | React 19.2.6, Vite 8.0.12, Tailwind CSS v4, React Router 7, Axios, Leaflet / React-Leaflet, Swiper, Recharts, Lucide React, React Toastify |
 | **Deployment** | Render (`render.yaml`), Railway (`backend/railway.json`, `backend/Procfile`), Vercel (`frontend/book-my-venue/vercel.json`) |
 
@@ -106,7 +107,7 @@ BookMyVenue/
 │   └── src/bookmyvenue/
 │       ├── manage.py
 │       ├── .env.example                     # Backend environment template
-│       ├── bookmyvenue/                     # Project settings, root URLs, WSGI/ASGI
+│       ├── bookmyvenue/                     # Project settings, root URLs, WSGI/ASGI, WebP image utils
 │       ├── templates/admin/                 # Custom Unfold admin dashboard template
 │       └── apps/
 │           ├── accounts/                    # Custom User, profiles, owner onboarding, JWT URLs
@@ -119,13 +120,13 @@ BookMyVenue/
         ├── .env.example                     # Frontend environment template
         └── src/
             ├── App.jsx                      # Public, customer, and owner routes
-            ├── components/                  # Navbar, Footer
+            ├── components/                  # Navbar, Footer, LoadingScreen, BookingSuccessModal
             ├── features/                    # ProtectedRoute, VenueSearchList, VenueDetails
             ├── pages/
             │   ├── customer/                # Auth, Homepage, Profile, Owner Application, Bookings
             │   └── ownerpanel/              # Dashboard, Venues, Units, Gallery, Bookings, Settings
             ├── services/                    # Axios client with token refresh, auth helpers
-            └── utils/                       # Media URL resolution
+            └── utils/                       # Media URLs, semantic amenity icons, WebP optimizer
 ```
 
 ---
@@ -252,34 +253,3 @@ From `frontend/book-my-venue`:
 npm run lint
 npm run build
 ```
-
----
-
-## Deployment
-
-### Free-Tier Deployment Guide (Render + Vercel + Backblaze B2)
-
-1. **Backblaze B2 Private Bucket**:
-   - Create a private bucket (`bookmyvenue-media`) and an Application Key (`Read and Write`) scoped to that bucket.
-   - Save the 25-character **`keyID`** (`STORAGE_ACCESS_KEY`) and **`applicationKey`** (`STORAGE_SECRET_KEY`).
-2. **Backend + PostgreSQL + Redis on Render**:
-   - Push this repository to GitHub and create a **Render Blueprint** (`New + -> Blueprint`) pointing to [render.yaml](render.yaml) (uses [build.sh](backend/build.sh)).
-   - Fill in `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `STORAGE_*` environment variables on `bookmyvenue-api`.
-3. **Frontend on Vercel**:
-   - Import the repo into **Vercel** with Root Directory `frontend/book-my-venue` (uses [vercel.json](frontend/book-my-venue/vercel.json) for SPA routing), Framework `Vite`, Build Command `npm run build`, Output Directory `dist`.
-   - Set `VITE_API_BASE_URL` to your Render API URL (without a trailing slash).
-4. **Update CORS & CSRF on Render**:
-   - Set `CORS_ALLOWED_ORIGINS=https://<your-app>.vercel.app` and `CSRF_TRUSTED_ORIGINS=https://<your-api>.onrender.com,https://<your-app>.vercel.app` on `bookmyvenue-api`.
-5. **Create Admin Superuser**:
-   - Because Render free web services do not provide an interactive dashboard shell, run `createsuperuser` once from your local terminal using Render's **External Database URL**:
-     ```powershell
-     $env:DATABASE_URL="postgresql://<render-external-db-url>"
-     $env:DB_SSL_REQUIRE="True"
-     ..\..\venv\Scripts\python.exe manage.py createsuperuser
-     ```
-   - Log into `/admin/` to create initial **Venue Categories** and **Amenities**.
-
-> **Free-tier notes**: Render Free Web Services sleep after ~15 minutes of inactivity (30–50s cold start), and Render Free PostgreSQL databases expire after 30 days (you can point `DATABASE_URL` with `DB_SSL_REQUIRE=True` to a free Neon or Supabase PostgreSQL database for longer-lived persistence).
-
-### Alternative Backend Deployment (Railway)
-- Configured via [railway.json](backend/railway.json) and [Procfile](backend/Procfile).
