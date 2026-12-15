@@ -54,6 +54,7 @@ const OwnerLayout = () => {
               <Link
                 key={item.name}
                 to={item.path}
+                onClick={() => setIsSidebarOpen(false)}
                 className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
                   isActive 
                     ? 'bg-blue-50 text-blue-700 font-medium' 

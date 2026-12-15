@@ -339,7 +339,11 @@ class VenueDetailSerializer(serializers.ModelSerializer):
 
     def get_amenity_details(self, obj):
         return [
-            {"id": str(amenity.amenity_id), "name": amenity.amenity.name}
+            {
+                "id": str(amenity.amenity_id),
+                "name": amenity.amenity.name,
+                "icon": amenity.amenity.icon,
+            }
             for amenity in obj.venueamenity_set.all()
         ]
     

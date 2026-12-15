@@ -1,0 +1,183 @@
+import { createElement } from 'react';
+import {
+  Accessibility,
+  Armchair,
+  ArrowUpDown,
+  Bath,
+  BedDouble,
+  Camera,
+  Car,
+  CheckCircle2,
+  ChefHat,
+  CircleParking,
+  Coffee,
+  DoorOpen,
+  Flame,
+  Flower2,
+  GlassWater,
+  Lightbulb,
+  Lock,
+  Mic,
+  Monitor,
+  Music,
+  Presentation,
+  Projector,
+  ShieldCheck,
+  Snowflake,
+  Sofa,
+  Sparkles,
+  Sun,
+  Thermometer,
+  Trees,
+  Tv,
+  Users,
+  Utensils,
+  Volume2,
+  Waves,
+  Wifi,
+  Wind,
+  Wine,
+  Zap,
+} from 'lucide-react';
+
+const EXPLICIT_ICON_MAP = {
+  ac: Snowflake,
+  snowflake: Snowflake,
+  wind: Wind,
+  fan: Wind,
+  thermometer: Thermometer,
+  heating: Thermometer,
+  wifi: Wifi,
+  'wi-fi': Wifi,
+  internet: Wifi,
+  car: Car,
+  parking: CircleParking,
+  circleparking: CircleParking,
+  accessibility: Accessibility,
+  wheelchair: Accessibility,
+  elevator: ArrowUpDown,
+  lift: ArrowUpDown,
+  projector: Projector,
+  tv: Tv,
+  monitor: Monitor,
+  mic: Mic,
+  microphone: Mic,
+  music: Music,
+  dj: Music,
+  volume: Volume2,
+  sound: Volume2,
+  speaker: Volume2,
+  zap: Zap,
+  power: Zap,
+  generator: Zap,
+  light: Lightbulb,
+  lightbulb: Lightbulb,
+  utensils: Utensils,
+  catering: Utensils,
+  food: Utensils,
+  chef: ChefHat,
+  kitchen: ChefHat,
+  coffee: Coffee,
+  wine: Wine,
+  bar: Wine,
+  water: GlassWater,
+  bed: BedDouble,
+  room: BedDouble,
+  door: DoorOpen,
+  greenroom: DoorOpen,
+  bath: Bath,
+  restroom: Bath,
+  washroom: Bath,
+  presentation: Presentation,
+  stage: Presentation,
+  sofa: Sofa,
+  lounge: Sofa,
+  armchair: Armchair,
+  seating: Armchair,
+  waves: Waves,
+  pool: Waves,
+  trees: Trees,
+  garden: Trees,
+  lawn: Trees,
+  sun: Sun,
+  rooftop: Sun,
+  flower: Flower2,
+  decor: Flower2,
+  camera: Camera,
+  cctv: Camera,
+  flame: Flame,
+  fire: Flame,
+  shield: ShieldCheck,
+  security: ShieldCheck,
+  lock: Lock,
+  locker: Lock,
+  users: Users,
+  sparkles: Sparkles,
+  check: CheckCircle2,
+};
+
+const AMENITY_KEYWORD_RULES = [
+  { pattern: /\b(air[\s-]*condition\w*|a\/c|ac|hvac|central\s+cool\w*|chiller)\b/i, icon: Snowflake },
+  { pattern: /\b(heat\w*|warm\w*)\b/i, icon: Thermometer },
+  { pattern: /\b(ventilation|exhaust|ceiling\s*fan|fans?|breeze|air\s*purifier)\b/i, icon: Wind },
+  { pattern: /\b(wi-?fi|wifi|internet|broadband|fiber|lan|ethernet)\b/i, icon: Wifi },
+  { pattern: /\b(valet|car\s+park\w*|parking|garage|ev\s+charg\w*|vehicle)\b/i, icon: CircleParking },
+  { pattern: /\b(wheelchair|accessible|accessibility|ramp|step[\s-]*free|handicap\w*)\b/i, icon: Accessibility },
+  { pattern: /\b(elevator|lift)\b/i, icon: ArrowUpDown },
+  { pattern: /\b(projector|projection|av\s+screen|screen)\b/i, icon: Projector },
+  { pattern: /\b(led\s+wall|smart\s+tv|tv|television|display|monitor)\b/i, icon: Tv },
+  { pattern: /\b(mic|microphones?|karaoke|podium)\b/i, icon: Mic },
+  { pattern: /\b(dj|music|band|live\s+audio)\b/i, icon: Music },
+  { pattern: /\b(sound|audio|speakers?|pa\s+system|acoustics?)\b/i, icon: Volume2 },
+  { pattern: /\b(power\s*backup|backup\s*power|generator|dg\s*set|dg|ups|inverter|electricity|power)\b/i, icon: Zap },
+  { pattern: /\b(lights?|lighting|chandelier|spotlight|illumination|lamps?)\b/i, icon: Lightbulb },
+  { pattern: /\b(chef|kitchen|pantry|cooking)\b/i, icon: ChefHat },
+  { pattern: /\b(coffee|tea|espresso|cafe|cafeteria)\b/i, icon: Coffee },
+  { pattern: /\b(drinking\s+water|ro\s*water|water\s+dispenser|water)\b/i, icon: GlassWater },
+  { pattern: /\b(bar|wine|cocktail|liquor|beverages?|drinks?)\b/i, icon: Wine },
+  { pattern: /\b(cater\w*|dining|buffet|banquet|food|meals?|lunch|dinner|breakfast|snacks?)\b/i, icon: Utensils },
+  { pattern: /\b(green\s*room|dressing\s*room|changing\s*room|cloak\s*room)\b/i, icon: DoorOpen },
+  { pattern: /\b(washroom|restroom|toilet|bathroom|shower|sanitary)\b/i, icon: Bath },
+  { pattern: /\b(stage|conference|boardroom|meeting|auditorium)\b/i, icon: Presentation },
+  { pattern: /\b(bridal|suite|stay|lodg\w*|accommodation|bedroom|beds?|rooms?)\b/i, icon: BedDouble },
+  { pattern: /\b(lounge|sofa|couch|vip\s+seating)\b/i, icon: Sofa },
+  { pattern: /\b(seating|chairs?|furniture|tables?)\b/i, icon: Armchair },
+  { pattern: /\b(pool|swim\w*|jacuzzi)\b/i, icon: Waves },
+  { pattern: /\b(garden|lawn|courtyard|park|outdoor|trees?)\b/i, icon: Trees },
+  { pattern: /\b(rooftop|terrace|open[\s-]*air|patio|deck)\b/i, icon: Sun },
+  { pattern: /\b(decor\w*|floral|flowers?|stage\s*decor)\b/i, icon: Flower2 },
+  { pattern: /\b(cctv|surveillance|cameras?)\b/i, icon: Camera },
+  { pattern: /\b(fire|extinguisher|smoke\s*detector)\b/i, icon: Flame },
+  { pattern: /\b(security|guard|bouncer|patrol|safety)\b/i, icon: ShieldCheck },
+  { pattern: /\b(lockers?|storage|safe)\b/i, icon: Lock },
+  { pattern: /\b(staff|crew|coordinator|hospitality|service)\b/i, icon: Users },
+];
+
+function resolveAmenityIcon(amenity) {
+  const iconKey =
+    typeof amenity === 'object' && amenity !== null
+      ? String(amenity.icon || '').trim().toLowerCase().replace(/[^a-z0-9/-]/g, '')
+      : '';
+
+  if (iconKey && EXPLICIT_ICON_MAP[iconKey]) {
+    return EXPLICIT_ICON_MAP[iconKey];
+  }
+
+  const label =
+    typeof amenity === 'string'
+      ? amenity
+      : typeof amenity === 'object' && amenity !== null
+        ? amenity.name || ''
+        : '';
+
+  const matched = AMENITY_KEYWORD_RULES.find(({ pattern }) => pattern.test(label));
+  return matched ? matched.icon : CheckCircle2;
+}
+
+export default function AmenityIcon({ amenity, size = 20, className = '' }) {
+  return createElement(resolveAmenityIcon(amenity), {
+    size,
+    className,
+    'aria-hidden': true,
+  });
+}

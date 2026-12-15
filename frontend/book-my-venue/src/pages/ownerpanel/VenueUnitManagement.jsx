@@ -4,6 +4,7 @@ import { ArrowLeft, Plus, Save, Users, IndianRupee, Clock, ShieldCheck, X, Edit,
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css'; 
 import api from '../../services/api';
+import { SectionLoader } from '../../components/common/LoadingScreen';
 
 const toLocalDatetimeInput = (value) => {
   if (!value) return '';
@@ -380,7 +381,7 @@ const VenueUnitManagement = () => {
     }
   };
 
-  if (isLoading) return <div className="p-8 text-center">Loading spaces...</div>;
+  if (isLoading) return <SectionLoader variant="owner" message="Loading spaces..." className="py-24" />;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">

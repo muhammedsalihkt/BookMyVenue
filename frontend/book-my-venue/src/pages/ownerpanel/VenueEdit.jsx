@@ -5,6 +5,8 @@ import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import api from '../../services/api';
+import { SectionLoader } from '../../components/common/LoadingScreen';
+import AmenityIcon from '../../utils/amenityIcons';
 
 // Fix for React-Leaflet default marker icons
 import icon from 'leaflet/dist/images/marker-icon.png';
@@ -221,7 +223,7 @@ const VenueEdit = () => {
     }
   };
 
-  if (isLoading) return <div className="p-8 text-center text-gray-500">Loading venue details...</div>;
+  if (isLoading) return <SectionLoader variant="owner" message="Loading venue details..." className="py-24" />;
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12">
@@ -306,6 +308,7 @@ const VenueEdit = () => {
                       onChange={() => handleAmenityToggle(amenity.id)} 
                       className="w-4 h-4 text-blue-600 rounded" 
                     />
+                    <AmenityIcon amenity={amenity} size={15} className="text-blue-600/80 shrink-0" />
                     <span className="text-sm text-gray-700">{amenity.name}</span>
                   </label>
                 ))}

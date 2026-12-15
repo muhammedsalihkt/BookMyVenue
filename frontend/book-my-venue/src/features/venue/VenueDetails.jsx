@@ -2,9 +2,8 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { Navigation, Pagination } from 'swiper/modules';
-import { 
-  MapPin, Star, ChevronRight, Loader2,
-  Wind, Utensils, Car, Wifi, Mic, Zap, Users, AlertCircle, X
+import {
+  MapPin, Star, ChevronRight, Loader2, Users, AlertCircle, X
 } from 'lucide-react';
 
 import 'swiper/css';
@@ -14,9 +13,12 @@ import 'swiper/css/pagination';
 import api from '../../services/api';
 import { isAuthenticated } from '../../services/isAuthenticated';
 import { getMediaUrl } from '../../utils/media';
+import AmenityIcon from '../../utils/amenityIcons';
 import noImage from '../../assets/no_image.jpg';
 import Navbar from '../../components/navbar/Navbar';
 import Footer from '../../components/footer/Footer';
+import LoadingScreen from '../../components/common/LoadingScreen';
+import BookingSuccessModal from '../../components/bookings/BookingSuccessModal';
 
 // Helper to format "14:00" into "02:00 PM"
 const formatTime = (timeStr) => {
@@ -102,6 +104,9 @@ const calculateDuration = (startStr, endStr) => {
 
 // Helper to load Razorpay SDK dynamically
 const loadRazorpay = () => {
+  if (typeof window !== 'undefined' && window.Razorpay) {
+    return Promise.resolve(true);
+  }
   return new Promise((resolve) => {
     const script = document.createElement('script');
     script.src = 'https://checkout.razorpay.com/v1/checkout.js';
@@ -138,6 +143,9 @@ const VenueDetail = () => {
   const [isCheckingSlots, setIsCheckingSlots] = useState(false);
   const [bookingLoading, setBookingLoading] = useState(false);
   const [showGalleryModal, setShowGalleryModal] = useState(false);
+  const [fetchError, setFetchError] = useState('');
+  const [checkoutAlert, setCheckoutAlert] = useState(null);
+  const [confirmedBooking, setConfirmedBooking] = useState(null);
 
   // --- REFRESH AND AUTO-SEEK TRIGGERS ---
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -160,6 +168,7 @@ const VenueDetail = () => {
 
   useEffect(() => {
     const fetchVenue = async () => {
+      setFetchError('');
       try {
         const response = await api.get(`venue/${id}/`);
         setVenue(response.data);
@@ -174,6 +183,11 @@ const VenueDetail = () => {
         }
       } catch (error) {
         console.error('Error fetching venue:', error);
+        if (error.response?.status === 404) {
+          setFetchError('This venue could not be found or is no longer available.');
+        } else {
+          setFetchError('Unable to load venue details right now. Please try again.');
+        }
       } finally {
         setLoading(false);
       }
@@ -272,6 +286,7 @@ const VenueDetail = () => {
 
 
   const handleBlockClick = (slot) => {
+    setCheckoutAlert(null);
     if (!selectedStartTime || (selectedStartTime && selectedEndTime)) {
       setSelectedStartTime(slot.start);
       setSelectedEndTime(null);
@@ -372,8 +387,14 @@ const VenueDetail = () => {
       return;
     }
 
+    setCheckoutAlert(null);
+
     if (!pricingDetails.isValid) {
-      alert("Please select a valid time slot!");
+      setCheckoutAlert({
+        type: 'warning',
+        title: 'Select a valid slot',
+        message: 'Please choose an available date or time slot before continuing.',
+      });
       return;
     }
 
@@ -411,7 +432,11 @@ const VenueDetail = () => {
       const isRazorpayLoaded = await loadRazorpay();
       if (!isRazorpayLoaded) {
         await releaseAbandonedHold();
-        alert('Razorpay SDK failed to load. Check your internet connection.');
+        setCheckoutAlert({
+          type: 'error',
+          title: 'Payment Gateway Unavailable',
+          message: 'Razorpay checkout failed to load. Check your internet connection and try again.',
+        });
         setBookingLoading(false);
         return;
       }
@@ -425,7 +450,7 @@ const VenueDetail = () => {
         order_id: orderData.razorpay_order_id,
         handler: async function (response) {
           try {
-            await api.post('booking/payment/verify/', {
+            const verifyResponse = await api.post('booking/payment/verify/', {
               payment_id: orderData.payment_id,
               booking_hold_id: bookingHoldId,
               razorpay_order_id: response.razorpay_order_id,
@@ -433,7 +458,8 @@ const VenueDetail = () => {
               razorpay_signature: response.razorpay_signature,
             });
             
-            alert('Booking Confirmed Successfully!');
+            setCheckoutAlert(null);
+            setConfirmedBooking(verifyResponse.data);
             
             autoSeekRef.current = true;
             seekAttemptsRef.current = 0;
@@ -444,7 +470,11 @@ const VenueDetail = () => {
             
           } catch (verificationError) {
             console.error('Verification Error:', verificationError);
-            alert('Payment verification failed! Please contact support if money was deducted.');
+            setCheckoutAlert({
+              type: 'error',
+              title: 'Payment Verification Failed',
+              message: 'We could not verify your payment automatically. Please contact support with your payment reference if money was deducted.',
+            });
           } finally {
             setBookingLoading(false);
           }
@@ -465,7 +495,11 @@ const VenueDetail = () => {
       
       paymentObject.on('payment.failed', async function (response) {
         await releaseAbandonedHold();
-        alert(`Payment failed: ${response.error.description}`);
+        setCheckoutAlert({
+          type: 'error',
+          title: 'Payment Failed',
+          message: response.error?.description || 'Your payment did not go through. Please try again.',
+        });
         autoSeekRef.current = true;
         seekAttemptsRef.current = 0;
         setBookingLoading(false);
@@ -482,7 +516,11 @@ const VenueDetail = () => {
         data?.message ||
         (data && typeof data === 'object' ? Object.values(data).flat().join(' ') : null) ||
         'An error occurred during checkout. Please try again.';
-      alert(errMsg);
+      setCheckoutAlert({
+        type: 'error',
+        title: 'Unable to Proceed',
+        message: errMsg,
+      });
       setBookingLoading(false);
     }
   };
@@ -544,6 +582,7 @@ const VenueDetail = () => {
                 onClick={() => {
                   autoSeekRef.current = false;
                   seekAttemptsRef.current = 0;
+                  setCheckoutAlert(null);
                   setSelectedDate(dStr);
                 }}
                 className={buttonStyles}
@@ -557,13 +596,45 @@ const VenueDetail = () => {
     );
   };
 
-  if (loading) return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-pink-600">
-      <Loader2 className="animate-spin mr-2" /> Loading...
-    </div>
-  );
-  
-  if (!venue) return null;
+  if (loading) return <LoadingScreen message="Loading venue details..." />;
+
+  if (fetchError || !venue) {
+    return (
+      <div className="min-h-screen font-['Inter',_sans-serif] transition-colors duration-300 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white flex flex-col">
+        <Navbar />
+        <main className="flex-grow flex items-center justify-center p-6">
+          <div className="max-w-md w-full p-8 text-center rounded-3xl border bg-white border-slate-200 shadow-sm dark:bg-slate-900 dark:border-white/10">
+            <AlertCircle size={40} className="mx-auto text-pink-600 mb-3" />
+            <h2 className="text-xl font-bold mb-2">Unable to Load Venue</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
+              {fetchError || 'This venue could not be found.'}
+            </p>
+            <div className="flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigate('/venue')}
+                className="px-5 py-2.5 bg-pink-600 text-white rounded-xl font-semibold hover:bg-pink-500 transition-colors cursor-pointer"
+              >
+                Browse Venues
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="px-5 py-2.5 border border-slate-200 dark:border-white/10 rounded-xl font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Go Home
+              </button>
+            </div>
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  const amenityItems = venue.amenity_details?.length
+    ? venue.amenity_details
+    : (venue.amenities || []).map((name) => ({ name }));
 
   return (
     <div className="min-h-screen font-['Inter',_sans-serif] transition-colors duration-300 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white flex flex-col">
@@ -578,18 +649,18 @@ const VenueDetail = () => {
         {/* IMAGE GRID */}
         <section className="mb-10 rounded-2xl overflow-hidden shadow-2xl relative h-[400px] md:h-[500px] bg-slate-200 dark:bg-slate-800">
           {venue.images?.length >= 3 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 h-full">
-              <div className="h-full">
-                <img src={getMediaUrl(venue.images[0].image, noImage)} alt="Main" className="w-full h-full object-cover rounded-l-2xl hover:scale-[1.02] transition-transform duration-300" />
+            <div className="grid grid-cols-1 md:grid-cols-2 grid-rows-[230px_1fr] md:grid-rows-1 gap-3 md:gap-4 h-full">
+              <div className="h-full min-h-0 overflow-hidden md:rounded-l-2xl">
+                <img src={getMediaUrl(venue.images[0].image, noImage)} alt={venue.images[0].caption || `${venue.name} main`} className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300" />
               </div>
-              <div className="grid grid-rows-2 gap-4 h-full">
-                <div className="overflow-hidden rounded-tr-2xl">
-                  <img src={getMediaUrl(venue.images[1].image, noImage)} alt="Sub 1" className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300" />
+              <div className="grid grid-cols-2 md:grid-cols-1 md:grid-rows-2 gap-3 md:gap-4 h-full min-h-0">
+                <div className="h-full min-h-0 overflow-hidden md:rounded-tr-2xl">
+                  <img src={getMediaUrl(venue.images[1].image, noImage)} alt={venue.images[1].caption || `${venue.name} photo 2`} className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300" />
                 </div>
-                <div className="relative h-full overflow-hidden rounded-br-2xl">
-                  <img src={getMediaUrl(venue.images[2].image, noImage)} alt="Sub 2" className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300" />
-                  <button onClick={() => setShowGalleryModal(true)} className="absolute bottom-4 right-4 bg-slate-900/80 dark:bg-slate-950/80 backdrop-blur-sm px-4 py-2 rounded-lg text-sm font-medium text-white border border-white/10 hover:bg-slate-900 transition-colors cursor-pointer">
-                    📸 Show all photos
+                <div className="relative h-full min-h-0 overflow-hidden md:rounded-br-2xl">
+                  <img src={getMediaUrl(venue.images[2].image, noImage)} alt={venue.images[2].caption || `${venue.name} photo 3`} className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300" />
+                  <button type="button" onClick={() => setShowGalleryModal(true)} className="absolute bottom-3 right-3 md:bottom-4 md:right-4 bg-slate-900/80 dark:bg-slate-950/80 backdrop-blur-sm px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium text-white border border-white/10 hover:bg-slate-900 transition-colors cursor-pointer">
+                    Show all photos ({venue.images.length})
                   </button>
                 </div>
               </div>
@@ -634,19 +705,20 @@ const VenueDetail = () => {
 
             <section>
               <h2 className="text-2xl font-bold mb-6">Premium Amenities</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {venue.amenities.map((amenity, idx) => {
-                  const icons = [<Wind size={20}/>, <Utensils size={20}/>, <Car size={20}/>, <Wifi size={20}/>, <Mic size={20}/>, <Zap size={20}/>];
-                  return (
-                    <div key={idx} className="flex items-center gap-4 p-4 rounded-xl border transition-colors bg-white border-slate-200 dark:bg-slate-900 dark:border-white/10">
-                      <div className="text-pink-600">
-                        {icons[idx % icons.length]}
+              {amenityItems.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {amenityItems.map((item, idx) => (
+                    <div key={item.id || idx} className="flex items-center gap-4 p-4 rounded-xl border transition-colors bg-white border-slate-200 dark:bg-slate-900 dark:border-white/10">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-pink-50 text-pink-600 dark:bg-pink-500/10 dark:text-pink-400">
+                        <AmenityIcon amenity={item} size={20} />
                       </div>
-                      <span className="font-medium text-slate-800 dark:text-slate-200">{amenity}</span>
+                      <span className="font-medium text-slate-800 dark:text-slate-200">{item.name}</span>
                     </div>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500 dark:text-slate-400">No amenities listed for this venue.</p>
+              )}
             </section>
 
             <section>
@@ -675,14 +747,18 @@ const VenueDetail = () => {
                 <h2 className="text-xl font-bold mb-6 flex items-center gap-2">
                   <AlertCircle className="text-pink-600" size={24} /> Venue Rules
                 </h2>
-                <ul className="space-y-3">
-                  {venue.rules.map(rule => (
-                    <li key={rule.id} className="flex items-start gap-3 text-sm text-slate-600 dark:text-slate-400">
-                      <div className="mt-1 w-1.5 h-1.5 rounded-full bg-pink-600 shrink-0"></div>
-                      <span><strong className="text-slate-900 dark:text-white">{rule.title}</strong>: {rule.description}</span>
-                    </li>
-                  ))}
-                </ul>
+                {venue.rules?.length > 0 ? (
+                  <ul className="space-y-3">
+                    {venue.rules.map(rule => (
+                      <li key={rule.id} className="flex items-start gap-3 text-sm text-slate-600 dark:text-slate-400">
+                        <div className="mt-1 w-1.5 h-1.5 rounded-full bg-pink-600 shrink-0"></div>
+                        <span><strong className="text-slate-900 dark:text-white">{rule.title}</strong>: {rule.description}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-slate-500 dark:text-slate-400">No special venue rules listed.</p>
+                )}
               </div>
             </section>
 
@@ -691,6 +767,7 @@ const VenueDetail = () => {
               {venue.latitude != null && venue.longitude != null ? (
                 <div className="h-80 w-full rounded-2xl overflow-hidden relative border border-slate-200 dark:border-white/10">
                   <iframe
+                    title={`${venue.name} location map`}
                     width="100%"
                     height="100%"
                     className="absolute inset-0 dark:[filter:invert(90%)_hue-rotate(180deg)_brightness(80%)_contrast(120%)]"
@@ -698,11 +775,6 @@ const VenueDetail = () => {
                     allowFullScreen
                     src={`https://maps.google.com/maps?q=${venue.latitude},${venue.longitude}&z=15&output=embed`}
                   ></iframe>
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center mb-10">
-                     <div className="bg-pink-600 p-2 rounded-full shadow-lg shadow-pink-500/50">
-                       <MapPin size={24} className="text-white" />
-                     </div>
-                  </div>
                 </div>
               ) : (
                 <div className="p-6 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-sm text-slate-500 dark:text-slate-400">
@@ -728,6 +800,7 @@ const VenueDetail = () => {
                   onChange={(e) => {
                     autoSeekRef.current = true;
                     seekAttemptsRef.current = 0;
+                    setCheckoutAlert(null);
                     setSelectedDate(formatDateInTimeZone(new Date(), venueTimeZone));
                     setSelectedUnit(venueActiveUnit.find(u => u.id === e.target.value));
                   }}
@@ -782,6 +855,7 @@ const VenueDetail = () => {
                           onClick={() => {
                             autoSeekRef.current = false;
                             seekAttemptsRef.current = 0;
+                            setCheckoutAlert(null);
                             setSelectedDate(dStr);
                           }} 
                           className={`min-w-[70px] snap-center flex flex-col items-center justify-center p-3 rounded-2xl border transition-all ${
@@ -905,7 +979,10 @@ const VenueDetail = () => {
                               <button 
                                 key={idx} 
                                 disabled={!slot.available}
-                                onClick={() => setSelectedSlot(slot)}
+                                onClick={() => {
+                                  setCheckoutAlert(null);
+                                  setSelectedSlot(slot);
+                                }}
                                 className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-all ${
                                   !slot.available 
                                     ? 'bg-slate-100 border-slate-200 text-slate-500 dark:bg-slate-800 dark:border-white/10 dark:text-slate-400 opacity-60 cursor-not-allowed' 
@@ -954,6 +1031,32 @@ const VenueDetail = () => {
                     <span>Advance ({selectedUnit.pricing.advance_payment_percentage}%)</span>
                     <span>₹{pricingDetails.advance.toLocaleString('en-IN')}</span>
                   </div>
+                </div>
+              )}
+
+              {/* Checkout Status Alert */}
+              {checkoutAlert && (
+                <div
+                  role="alert"
+                  className={`mb-4 flex items-start gap-3 rounded-2xl border p-3.5 text-xs ${
+                    checkoutAlert.type === 'warning'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'
+                      : 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300'
+                  }`}
+                >
+                  <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                  <div className="flex-1 space-y-0.5">
+                    {checkoutAlert.title && <p className="font-bold">{checkoutAlert.title}</p>}
+                    <p className="leading-relaxed opacity-90">{checkoutAlert.message}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutAlert(null)}
+                    aria-label="Dismiss alert"
+                    className="rounded-lg p-1 opacity-70 hover:opacity-100 transition-opacity cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
                 </div>
               )}
 
@@ -1013,6 +1116,22 @@ const VenueDetail = () => {
           </div>
         </div>
       )}
+
+      <BookingSuccessModal
+        booking={confirmedBooking}
+        venueName={venue.name}
+        timeZone={venueTimeZone}
+        onClose={() => setConfirmedBooking(null)}
+        onViewBooking={() => {
+          const bookingId = confirmedBooking?.id;
+          setConfirmedBooking(null);
+          navigate(bookingId ? `/my-bookings/${bookingId}` : '/my-bookings');
+        }}
+        onViewAllBookings={() => {
+          setConfirmedBooking(null);
+          navigate('/my-bookings');
+        }}
+      />
 
     </div>
   );

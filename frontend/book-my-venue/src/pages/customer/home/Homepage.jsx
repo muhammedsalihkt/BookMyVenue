@@ -91,7 +91,7 @@ const HomePage = () => {
                 />
               </div>
               
-              <div className="h-[1px] md:h-10 w-full md:w-[1px] bg-slate-200 dark:border-white/10"></div>
+              <div className="h-[1px] md:h-10 w-full md:w-[1px] bg-slate-200 dark:bg-white/10"></div>
               
               <div className="flex flex-col flex-1 items-start text-left">
                 <label className="text-xs text-slate-500 dark:text-[#a0a0c0] mb-1"><span className="mr-1">📅</span> Date</label>

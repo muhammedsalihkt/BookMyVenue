@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Image as ImageIcon, Upload, Trash2, Star, AlertCircle } from 'lucide-react';
 import api from '../../services/api';
 import { getMediaUrl } from '../../utils/media';
+import { SectionLoader } from '../../components/common/LoadingScreen';
 
 const VenueGalleryManagement = () => {
   const { id: venueId } = useParams();
@@ -147,7 +148,7 @@ const VenueGalleryManagement = () => {
     }
   };
 
-  if (isLoading) return <div className="p-8 text-center text-gray-500">Loading gallery...</div>;
+  if (isLoading) return <SectionLoader variant="owner" message="Loading gallery..." className="py-24" />;
 
   return (
     <div className="max-w-6xl mx-auto space-y-8">

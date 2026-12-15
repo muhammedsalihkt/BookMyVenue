@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calendar, CheckCircle2, AlertCircle, XCircle, Loader2, ArrowRight } from 'lucide-react';
+import { Calendar, CheckCircle2, AlertCircle, XCircle, ArrowRight } from 'lucide-react';
 import api from '../../../services/api';
 import Navbar from '../../../components/navbar/Navbar';
+import { SectionLoader } from '../../../components/common/LoadingScreen';
 import noImage from '../../../assets/no_image.jpg';
 import { getMediaUrl } from '../../../utils/media';
 
@@ -83,9 +84,7 @@ const MyBookings = () => {
         </header>
 
         {loading ? (
-          <div className="flex justify-center items-center py-20 text-pink-600">
-            <Loader2 className="animate-spin" size={40} />
-          </div>
+          <SectionLoader message="Loading your bookings..." className="py-20" />
         ) : fetchError ? (
           <div className="text-center py-16 px-6 rounded-3xl border bg-white border-red-200 shadow-sm dark:bg-slate-900/60 dark:border-red-500/30">
             <h3 className="text-xl font-bold text-red-600 dark:text-red-400 mb-2">Unable to Load Bookings</h3>

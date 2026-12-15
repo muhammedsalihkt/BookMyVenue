@@ -10,10 +10,13 @@ import api from '../../services/api';
 import { getMediaUrl } from '../../utils/media';
 import noImage from '../../assets/no_image.jpg';
 import Footer from '../../components/footer/Footer';
+import { VenueCardSkeletonGrid } from '../../components/common/LoadingScreen';
 
 const VenueSearchList = () => {
   const [venues, setVenues] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
+  const [retryNonce, setRetryNonce] = useState(0);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [availableCategories, setAvailableCategories] = useState([]);
 
@@ -58,6 +61,7 @@ const VenueSearchList = () => {
     let active = true;
     const fetchFilteredVenues = async () => {
       setLoading(true);
+      setFetchError('');
       try {
         const params = new URLSearchParams();
         params.append('page', currentPage);
@@ -81,16 +85,21 @@ const VenueSearchList = () => {
 
         const response = await api.get(`venue/?${params.toString()}`);
         if (!active) return;
-        setVenues(response.data.results || response.data); 
+        const list = response.data.results || response.data;
+        setVenues(list);
         
         if (response.data.count !== undefined) {
           setTotalItems(response.data.count);
-          setTotalPages(Math.ceil(response.data.count / 12)); 
+          setTotalPages(Math.max(1, Math.ceil(response.data.count / 12)));
         } else {
-          setTotalItems((response.data.results || response.data).length);
+          setTotalItems(list.length);
+          setTotalPages(1);
         }
       } catch (error) {
-        if (active) console.error("Error fetching venues:", error);
+        if (active) {
+          console.error("Error fetching venues:", error);
+          setFetchError('Unable to load venues right now. Please try again.');
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -98,13 +107,13 @@ const VenueSearchList = () => {
 
     const delayDebounceFn = setTimeout(() => {
       fetchFilteredVenues();
-    }, 500);
+    }, 350);
 
     return () => {
       active = false;
       clearTimeout(delayDebounceFn);
     };
-  }, [filters, currentPage]); 
+  }, [filters, currentPage, retryNonce]); 
 
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
@@ -201,7 +210,7 @@ const VenueSearchList = () => {
         </div>
 
         {/* --- ADVANCED FILTER SIDEBAR --- */}
-        <aside className={`${showMobileFilters ? 'block' : 'hidden'} lg:block w-full lg:w-[280px] shrink-0 space-y-8 sticky top-[90px] h-fit max-h-[calc(100vh-120px)] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] pb-10`}>
+        <aside className={`${showMobileFilters ? 'block' : 'hidden'} lg:block w-full lg:w-[280px] shrink-0 space-y-8 lg:sticky lg:top-[90px] h-fit lg:max-h-[calc(100vh-120px)] lg:overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] pb-10`}>
           
           <div className="flex justify-between items-center">
             <h3 className="text-xl font-bold">Filters</h3>
@@ -397,14 +406,26 @@ const VenueSearchList = () => {
         <section className="flex-1">
           <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end mb-8 gap-4">
             <div>
-              <h1 className="text-3xl font-bold mb-1">{totalItems} Venues Found</h1>
+              <h1 className="text-3xl font-bold mb-1">
+                {loading ? 'Finding Venues...' : `${totalItems} Venues Found`}
+              </h1>
               <p className="text-slate-500 dark:text-slate-400">Based on your selected filters</p>
             </div>
           </header>
 
           {loading ? (
-            <div className="flex justify-center py-20 text-pink-600">
-              <Loader2 className="animate-spin" size={40} />
+            <VenueCardSkeletonGrid count={6} />
+          ) : fetchError ? (
+            <div className="text-center py-16 px-6 bg-white border border-red-200 rounded-2xl dark:bg-slate-900 dark:border-red-500/30">
+              <h3 className="text-xl font-bold text-red-600 dark:text-red-400 mb-2">Unable to Load Venues</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">{fetchError}</p>
+              <button
+                type="button"
+                onClick={() => setRetryNonce(prev => prev + 1)}
+                className="px-5 py-2.5 bg-pink-600 text-white rounded-xl text-sm font-semibold hover:bg-pink-500 transition-colors cursor-pointer"
+              >
+                Try Again
+              </button>
             </div>
           ) : venues.length === 0 ? (
             <div className="text-center py-20 bg-white border border-slate-200 rounded-2xl dark:bg-slate-900 dark:border-white/10">

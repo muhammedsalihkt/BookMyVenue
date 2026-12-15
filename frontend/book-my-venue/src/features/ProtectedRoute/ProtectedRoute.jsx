@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import api from "../../services/api";
 import { isAuthenticated } from "../../services/isAuthenticated";
+import LoadingScreen from "../../components/common/LoadingScreen";
 
 function ProtectedRoute({ children, requireOwner = false }) {
   const authenticated = isAuthenticated();
@@ -32,11 +33,7 @@ function ProtectedRoute({ children, requireOwner = false }) {
 
   if (requireOwner) {
     if (ownerAllowed === null) {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-gray-50">
-          <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-        </div>
-      );
+      return <LoadingScreen message="Verifying access..." />;
     }
     if (!ownerAllowed) {
       return <Navigate to="/list-your-venue" replace />;

@@ -7,6 +7,8 @@ import {
 } from 'lucide-react';
 import api from '../../../services/api';
 import Navbar from '../../../components/navbar/Navbar';
+import LoadingScreen from '../../../components/common/LoadingScreen';
+import noImage from '../../../assets/no_image.jpg';
 import { getMediaUrl } from '../../../utils/media';
 
 const BookingDetail = () => {
@@ -112,11 +114,7 @@ const BookingDetail = () => {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center font-['Inter',_sans-serif] bg-slate-50 dark:bg-slate-950 transition-colors duration-300">
-        <Loader2 className="animate-spin text-pink-600" size={48} />
-      </div>
-    );
+    return <LoadingScreen message="Loading reservation details..." />;
   }
 
   if (fetchError || !booking) {
@@ -174,13 +172,11 @@ const BookingDetail = () => {
             {/* Venue Card */}
             <div className="rounded-3xl border overflow-hidden bg-white border-slate-200 shadow-sm dark:bg-slate-900/60 dark:backdrop-blur-xl dark:border-white/10 transition-colors duration-300">
               <div className="h-48 overflow-hidden bg-slate-200 dark:bg-slate-800">
-                {booking.cover_image && (
-                  <img 
-                    src={getMediaUrl(booking.cover_image)} 
-                    alt={booking.venue.name} 
-                    className="w-full h-full object-cover" 
-                  />
-                )}
+                <img 
+                  src={getMediaUrl(booking.cover_image, noImage)} 
+                  alt={booking.venue.name} 
+                  className="w-full h-full object-cover" 
+                />
               </div>
               <div className="p-6">
                 <h3 className="text-2xl font-bold mb-2">{booking.venue.name}</h3>

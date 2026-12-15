@@ -5,6 +5,7 @@ import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import api from '../../services/api';
+import AmenityIcon from '../../utils/amenityIcons';
 
 // Fix for React-Leaflet default marker icons not loading correctly
 import icon from 'leaflet/dist/images/marker-icon.png';
@@ -392,6 +393,7 @@ const VenueCreate = () => {
                   onChange={() => handleAmenityToggle(amenity.id)} 
                   className="w-4 h-4 text-blue-600 rounded" 
                 />
+                <AmenityIcon amenity={amenity} size={15} className="text-blue-600/80 shrink-0" />
                 <span className="text-sm text-gray-700">{amenity.name}</span>
               </label>
             ))}

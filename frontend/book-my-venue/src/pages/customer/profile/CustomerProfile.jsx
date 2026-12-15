@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { getMediaUrl } from '../../../utils/media';
 import noProfileImage from '../../../assets/no_profile.jpg';
 import Navbar from '../../../components/navbar/Navbar';
+import LoadingScreen from '../../../components/common/LoadingScreen';
 
 // --- SVG Icons (Updated to accept Tailwind classes) ---
 const UserIcon = (props) => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>;
@@ -135,11 +136,7 @@ export default function ProfilePage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center font-['Inter',_sans-serif] bg-slate-50 dark:bg-slate-950 text-pink-600 text-lg font-medium">
-        Loading Profile...
-      </div>
-    );
+    return <LoadingScreen message="Loading your profile..." />;
   }
 
   if (loadError || !profileData) {

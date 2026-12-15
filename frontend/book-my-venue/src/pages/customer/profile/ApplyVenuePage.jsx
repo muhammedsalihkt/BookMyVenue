@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../../../services/api'
 import { useNavigate } from 'react-router-dom';
+import LoadingScreen from '../../../components/common/LoadingScreen';
 
 // --- SVG Icons ---
 const MoonIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>;
@@ -11,7 +12,7 @@ const XCircleIcon = () => <svg width="48" height="48" viewBox="0 0 24 24" fill="
 const ClockIcon = () => <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>;
 
 export default function ApplyVenuePage() {
-  const [theme, setTheme] = useState('light');
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light');
   const [loading, setLoading] = useState(true);
   const [applicationData, setApplicationData] = useState(null);
 
@@ -52,7 +53,14 @@ export default function ApplyVenuePage() {
     fetchApplicationStatus();
   }, []);
 
-  const toggleTheme = () => setTheme(prev => prev === 'dark' ? 'light' : 'dark');
+  const toggleTheme = () => {
+    setTheme(prev => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('theme', next);
+      document.documentElement.classList.toggle('dark', next === 'dark');
+      return next;
+    });
+  };
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -98,7 +106,7 @@ export default function ApplyVenuePage() {
   };
 
   if (loading) {
-    return <div className={`bmv-app ${theme === 'dark' ? 'bmv-theme-dark' : 'bmv-theme-light'} bmv-loading`}>Loading...</div>;
+    return <LoadingScreen message="Checking application status..." />;
   }
 
   const handleStartReapply = () => {

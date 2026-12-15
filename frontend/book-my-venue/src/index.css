@@ -18,3 +18,38 @@
 body::-webkit-scrollbar {
   display: none;
 }
+
+@keyframes bmv-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.bmv-progress-bar {
+  animation: bmv-progress-slide 1.25s ease-in-out infinite;
+}
+
+@keyframes bmv-modal-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.bmv-modal-enter {
+  animation: bmv-modal-in 0.22s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bmv-progress-bar,
+  .bmv-modal-enter {
+    animation: none;
+  }
+}

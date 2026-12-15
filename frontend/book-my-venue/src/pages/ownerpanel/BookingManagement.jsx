@@ -9,6 +9,7 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import api from '../../services/api';
 import { getMediaUrl } from '../../utils/media';
+import { SectionLoader } from '../../components/common/LoadingScreen';
 
 const BookingManagement = () => {
   const [searchParams] = useSearchParams();
@@ -265,7 +266,7 @@ const BookingManagement = () => {
       {/* Main Table */}
       <div className="bg-white border rounded-xl shadow-sm overflow-hidden">
         {isLoading ? (
-          <div className="p-12 text-center text-gray-500">Loading bookings...</div>
+          <SectionLoader variant="owner" message="Loading bookings..." className="py-16" />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
