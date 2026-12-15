@@ -17,10 +17,11 @@ def create_customer_profile(sender, instance, created, **kwargs):
 @receiver(post_save, sender=OwnerApplication)
 def create_owner_profile_on_approval(sender, instance, created, **kwargs):
     """
-    Auto-create OwnerProfile when application_status changes to APPROVED.
+    Auto-create or verify OwnerProfile when application_status changes to APPROVED.
     """
     if instance.application_status == "APPROVED":
-        if not OwnerProfile.objects.filter(user=instance.user).exists():
+        existing = OwnerProfile.objects.filter(user=instance.user).first()
+        if existing is None:
             OwnerProfile.objects.create(
                 user=instance.user,
                 application=instance,
@@ -33,4 +34,12 @@ def create_owner_profile_on_approval(sender, instance, created, **kwargs):
                 is_verified=True,
                 verified_at=timezone.now(),
                 verified_by=instance.reviewed_by,
+            )
+        elif not existing.is_verified:
+            existing.application = instance
+            existing.is_verified = True
+            existing.verified_at = timezone.now()
+            existing.verified_by = instance.reviewed_by
+            existing.save(
+                update_fields=["application", "is_verified", "verified_at", "verified_by", "updated_at"]
             )

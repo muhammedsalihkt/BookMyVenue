@@ -4,7 +4,7 @@ import { Swiper, SwiperSlide } from 'swiper/react';
 import { Navigation, Pagination } from 'swiper/modules';
 import { 
   MapPin, Star, ChevronRight, Loader2,
-  Wind, Utensils, Car, Wifi, Mic, Zap, Users, AlertCircle
+  Wind, Utensils, Car, Wifi, Mic, Zap, Users, AlertCircle, X
 } from 'lucide-react';
 
 import 'swiper/css';
@@ -60,12 +60,13 @@ const getWeekdayIndex = (dateStr) => {
   return (jsDay + 6) % 7;
 };
 
-const getTimeZoneOffsetString = (timeZone = 'Asia/Kolkata') => {
+const getTimeZoneOffsetString = (timeZone = 'Asia/Kolkata', referenceDateStr = null) => {
   try {
+    const refDate = referenceDateStr ? new Date(`${referenceDateStr}T12:00:00Z`) : new Date();
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone,
       timeZoneName: 'shortOffset',
-    }).formatToParts(new Date());
+    }).formatToParts(refDate);
     const tzName = parts.find(p => p.type === 'timeZoneName')?.value || 'GMT+05:30';
     if (tzName === 'GMT' || tzName === 'UTC') return '+00:00';
     const match = tzName.match(/^GMT([+-])(\d{1,2})(?::?(\d{2}))?$/);
@@ -80,7 +81,7 @@ const getTimeZoneOffsetString = (timeZone = 'Asia/Kolkata') => {
 const buildVenueIsoDatetime = (dateStr, timeStr, timeZone = 'Asia/Kolkata', isEnd = false) => {
   const cleanTime = timeStr.length === 5 ? `${timeStr}:00` : timeStr;
   const targetDate = isEnd && cleanTime === '00:00:00' ? addDaysToDateStr(dateStr, 1) : dateStr;
-  const offset = getTimeZoneOffsetString(timeZone);
+  const offset = getTimeZoneOffsetString(timeZone, targetDate);
   return `${targetDate}T${cleanTime}${offset}`;
 };
 
@@ -135,7 +136,8 @@ const VenueDetail = () => {
   const [dateStatuses, setDateStatuses] = useState({});
   
   const [isCheckingSlots, setIsCheckingSlots] = useState(false);
-  const [bookingLoading, setBookingLoading] = useState(false); 
+  const [bookingLoading, setBookingLoading] = useState(false);
+  const [showGalleryModal, setShowGalleryModal] = useState(false);
 
   // --- REFRESH AND AUTO-SEEK TRIGGERS ---
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -161,6 +163,8 @@ const VenueDetail = () => {
       try {
         const response = await api.get(`venue/${id}/`);
         setVenue(response.data);
+        const tz = response.data.timezone || 'Asia/Kolkata';
+        setSelectedDate(formatDateInTimeZone(new Date(), tz));
         if (response.data.units?.length > 0) {
           const activeUnit = response.data.units.filter((unit) => unit.status === 'ACTIVE');
           setVenueActiveUnit(activeUnit);
@@ -180,11 +184,13 @@ const VenueDetail = () => {
   // Main exact-day availability fetcher & Auto-Seeker
   useEffect(() => {
     if (!selectedUnit || !selectedDate) return;
+    let active = true;
 
     const fetchAvailability = async () => {
       setIsCheckingSlots(true);
       try {
         const response = await api.get(`booking/calendar/?venue_unit=${selectedUnit.id}&date=${selectedDate}`);
+        if (!active) return;
         const data = response.data;
         
         setBookingMode(data.mode);
@@ -227,18 +233,22 @@ const VenueDetail = () => {
         }
 
       } catch (error) {
-        console.error('Error fetching calendar:', error);
+        if (active) console.error('Error fetching calendar:', error);
       } finally {
-        setIsCheckingSlots(false);
+        if (active) setIsCheckingSlots(false);
       }
     };
 
     fetchAvailability();
+    return () => {
+      active = false;
+    };
   }, [selectedUnit, selectedDate, refreshTrigger, venueTimeZone]);
 
   // Bulk fetcher for 90 days (Full Day UI)
   useEffect(() => {
     if (bookingMode === 'FULL_DAY' && selectedUnit) {
+      let active = true;
       const fetchBulkStatuses = async () => {
         const startStr = formatDateInTimeZone(new Date(), venueTimeZone);
         const endStr = addDaysToDateStr(startStr, 90);
@@ -247,13 +257,16 @@ const VenueDetail = () => {
           const response = await api.get(
             `booking/calendar/bulk/?venue_unit=${selectedUnit.id}&start_date=${startStr}&end_date=${endStr}`
           );
-          setDateStatuses(response.data.statuses);
+          if (active) setDateStatuses(response.data.statuses);
         } catch (error) {
-          console.error('Error fetching bulk calendar:', error);
+          if (active) console.error('Error fetching bulk calendar:', error);
         }
       };
 
       fetchBulkStatuses();
+      return () => {
+        active = false;
+      };
     }
   }, [bookingMode, selectedUnit, refreshTrigger, venueTimeZone]);
 
@@ -294,11 +307,21 @@ const VenueDetail = () => {
   };
 
   const getPricingDetails = () => {
-    if (!selectedUnit) return { base: 0, deposit: 0, advance: 0, total: 0, isValid: false };
-    
-    const p = selectedUnit.pricing;
+    const p = selectedUnit?.pricing;
+    if (!selectedUnit || !p) {
+      return {
+        base: 0,
+        deposit: 0,
+        advance: 0,
+        total: 0,
+        isValid: false,
+        durationError: selectedUnit && !p ? 'Pricing is not configured for this unit.' : '',
+      };
+    }
+
     let calculatedBase = Number(p.base_price);
     let isValid = false;
+    let durationError = '';
 
     if (bookingMode === 'FULL_DAY') {
       isValid = isFullDayAvailable;
@@ -308,11 +331,24 @@ const VenueDetail = () => {
       if (selectedStartTime && selectedEndTime) {
         const startIndex = availableSlots.findIndex(s => s.start === selectedStartTime);
         const endIndex = availableSlots.findIndex(s => s.end === selectedEndTime);
-        
+
         if (startIndex !== -1 && endIndex !== -1) {
           const blocks = (endIndex - startIndex) + 1;
           calculatedBase = calculatedBase * blocks;
-          isValid = true;
+
+          const durationMins = timeToMinutes(selectedEndTime, true) - timeToMinutes(selectedStartTime, false);
+          const minDur = selectedUnit.booking_policy?.minimum_duration_minutes;
+          const maxDur = selectedUnit.booking_policy?.maximum_duration_minutes;
+
+          if (minDur && durationMins < minDur) {
+            durationError = `Minimum booking duration is ${minDur} minutes.`;
+            isValid = false;
+          } else if (maxDur && durationMins > maxDur) {
+            durationError = `Maximum booking duration is ${maxDur} minutes.`;
+            isValid = false;
+          } else {
+            isValid = true;
+          }
         } else {
           calculatedBase = 0;
         }
@@ -325,7 +361,7 @@ const VenueDetail = () => {
     const total = calculatedBase + deposit;
     const advance = total * (Number(p.advance_payment_percentage) / 100);
 
-    return { base: calculatedBase, deposit, advance, total, isValid };
+    return { base: calculatedBase, deposit, advance, total, isValid, durationError };
   };
 
   const pricingDetails = getPricingDetails();
@@ -369,8 +405,12 @@ const VenueDetail = () => {
       });
       const orderData = orderResponse.data;
 
+      const releaseAbandonedHold = () =>
+        api.post('booking/release-hold/', { booking_hold_id: bookingHoldId }).catch(() => {});
+
       const isRazorpayLoaded = await loadRazorpay();
       if (!isRazorpayLoaded) {
+        await releaseAbandonedHold();
         alert('Razorpay SDK failed to load. Check your internet connection.');
         setBookingLoading(false);
         return;
@@ -410,7 +450,8 @@ const VenueDetail = () => {
           }
         },
         modal: {
-          ondismiss: () => {
+          ondismiss: async () => {
+            await releaseAbandonedHold();
             setBookingLoading(false);
             setRefreshTrigger(prev => prev + 1);
           },
@@ -422,7 +463,8 @@ const VenueDetail = () => {
 
       const paymentObject = new window.Razorpay(options);
       
-      paymentObject.on('payment.failed', function (response) {
+      paymentObject.on('payment.failed', async function (response) {
+        await releaseAbandonedHold();
         alert(`Payment failed: ${response.error.description}`);
         autoSeekRef.current = true;
         seekAttemptsRef.current = 0;
@@ -434,7 +476,13 @@ const VenueDetail = () => {
 
     } catch (error) {
       console.error('Checkout Error:', error);
-      alert(error.response?.data?.detail || error.response?.data?.message || 'An error occurred during checkout. Please try again.');
+      const data = error.response?.data;
+      const errMsg =
+        data?.detail ||
+        data?.message ||
+        (data && typeof data === 'object' ? Object.values(data).flat().join(' ') : null) ||
+        'An error occurred during checkout. Please try again.';
+      alert(errMsg);
       setBookingLoading(false);
     }
   };
@@ -540,7 +588,7 @@ const VenueDetail = () => {
                 </div>
                 <div className="relative h-full overflow-hidden rounded-br-2xl">
                   <img src={getMediaUrl(venue.images[2].image, noImage)} alt="Sub 2" className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300" />
-                  <button className="absolute bottom-4 right-4 bg-slate-900/80 dark:bg-slate-950/80 backdrop-blur-sm px-4 py-2 rounded-lg text-sm font-medium text-white border border-white/10 hover:bg-slate-900 transition-colors">
+                  <button onClick={() => setShowGalleryModal(true)} className="absolute bottom-4 right-4 bg-slate-900/80 dark:bg-slate-950/80 backdrop-blur-sm px-4 py-2 rounded-lg text-sm font-medium text-white border border-white/10 hover:bg-slate-900 transition-colors cursor-pointer">
                     📸 Show all photos
                   </button>
                 </div>
@@ -789,7 +837,13 @@ const VenueDetail = () => {
 
                           <div className="flex h-14 w-full rounded-xl border border-slate-200 dark:border-white/10 transition-colors">
                             {availableSlots.map((slot, idx) => {
-                              const isSelected = selectedStartTime && selectedEndTime && slot.start >= selectedStartTime && slot.end <= selectedEndTime;
+                              const slotStartMins = timeToMinutes(slot.start, false);
+                              const slotEndMins = timeToMinutes(slot.end, true);
+                              const isSelected =
+                                selectedStartTime &&
+                                selectedEndTime &&
+                                slotStartMins >= timeToMinutes(selectedStartTime, false) &&
+                                slotEndMins <= timeToMinutes(selectedEndTime, true);
                               const isStartPoint = selectedStartTime === slot.start && !selectedEndTime;
 
                               let bgClass = "bg-white dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-800";
@@ -877,7 +931,13 @@ const VenueDetail = () => {
               )}
 
               {/* Dynamic Price Breakdown */}
-              {selectedUnit && pricingDetails.base > 0 && (
+              {pricingDetails.durationError && (
+                <div className="p-3 rounded-xl mb-4 text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-700 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300">
+                  {pricingDetails.durationError}
+                </div>
+              )}
+
+              {selectedUnit?.pricing && pricingDetails.base > 0 && (
                 <div className="p-4 rounded-2xl mb-6 space-y-2 text-sm border animate-in fade-in duration-300 bg-slate-50 border-slate-200 dark:bg-slate-800 dark:border-white/10 transition-colors">
                   <div className="flex justify-between">
                     <span className="text-slate-500 dark:text-slate-400">
@@ -931,6 +991,28 @@ const VenueDetail = () => {
 
       {/* COMMON FOOTER IMPORTED HERE */}
       <Footer />
+
+      {showGalleryModal && (
+        <div className="fixed inset-0 z-[150] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4">
+          <button
+            type="button"
+            onClick={() => setShowGalleryModal(false)}
+            className="absolute top-6 right-6 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors cursor-pointer z-10"
+            aria-label="Close gallery"
+          >
+            <X size={24} />
+          </button>
+          <div className="w-full max-w-4xl h-[70vh]">
+            <Swiper modules={[Navigation, Pagination]} navigation pagination={{ clickable: true }} className="h-full rounded-2xl overflow-hidden">
+              {venue.images.map(img => (
+                <SwiperSlide key={img.id}>
+                  <img src={getMediaUrl(img.image, noImage)} alt={img.caption || venue.name} className="w-full h-full object-contain bg-black" />
+                </SwiperSlide>
+              ))}
+            </Swiper>
+          </div>
+        </div>
+      )}
 
     </div>
   );

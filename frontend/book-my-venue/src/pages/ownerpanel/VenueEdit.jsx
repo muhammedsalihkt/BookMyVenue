@@ -119,8 +119,10 @@ const VenueEdit = () => {
         }
         setSelectedCategories(activeCatIds);
 
-        // Map the string array ["parking"] to actual amenity IDs
-        if (venue.amenities && venue.amenities.length > 0) {
+        // Prefer matching by amenity ID (safe when custom amenities share names); fallback to name
+        if (Array.isArray(venue.amenity_details) && venue.amenity_details.length > 0) {
+          setSelectedAmenities(venue.amenity_details.map(a => a.id));
+        } else if (venue.amenities && venue.amenities.length > 0) {
           const activeIds = mergedAmenities
             .filter(a => venue.amenities.includes(a.name))
             .map(a => a.id);

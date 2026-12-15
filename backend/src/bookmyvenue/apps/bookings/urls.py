@@ -4,6 +4,7 @@ from .views import (
     # Customer
     CheckAvailabilityView,
     CreateBookingHoldView,
+    ReleaseBookingHoldView,
     CreatePaymentOrderView,
     VerifyPaymentView,
     MyBookingListView,
@@ -34,6 +35,7 @@ urlpatterns = [
     # --------------------------
     path("check-availability/", CheckAvailabilityView.as_view()),
     path("create-hold/", CreateBookingHoldView.as_view()),
+    path("release-hold/", ReleaseBookingHoldView.as_view()),
     
 
     # --------------------------

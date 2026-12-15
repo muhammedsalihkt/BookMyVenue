@@ -203,3 +203,39 @@ class AccountsSecurityAndFlowTests(APITestCase):
         self.assertEqual(good_pw.status_code, status.HTTP_200_OK)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password("NewStrongPass@123!"))
+
+    def test_approval_signal_verifies_existing_unverified_owner_and_clear_dob(self):
+        app = OwnerApplication.objects.create(
+            user=self.other_user,
+            **self._valid_application_payload(),
+        )
+        profile = OwnerProfile.objects.create(
+            user=self.other_user,
+            business_name="Unverified",
+            owner_name="Bob",
+            business_email="bob@example.com",
+            business_phone="9876543210",
+            is_verified=False,
+        )
+        app.application_status = "APPROVED"
+        app.reviewed_by = self.admin
+        app.save()
+
+        profile.refresh_from_db()
+        self.assertTrue(profile.is_verified)
+
+        # Clearing date_of_birth with empty string sets None
+        self.client.force_authenticate(user=self.user)
+        set_dob = self.client.patch(
+            "/api/auth/profile/",
+            {"date_of_birth": "1995-05-10"},
+            format="json",
+        )
+        self.assertEqual(set_dob.status_code, status.HTTP_200_OK)
+        clear_dob = self.client.patch(
+            "/api/auth/profile/",
+            {"date_of_birth": ""},
+            format="json",
+        )
+        self.assertEqual(clear_dob.status_code, status.HTTP_200_OK)
+        self.assertIsNone(clear_dob.data["date_of_birth"])

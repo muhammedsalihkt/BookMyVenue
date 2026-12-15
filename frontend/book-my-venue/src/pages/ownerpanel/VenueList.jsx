@@ -95,14 +95,14 @@ const VenueList = () => {
               <div key={venue.id} className="flex flex-col overflow-hidden bg-white border border-gray-200 rounded-xl shadow-sm hover:shadow-md transition-shadow">
                 
                 {/* Image Section */}
-                <div className="relative h-48 bg-gray-100"
+                <div className="relative h-48 bg-gray-100 cursor-pointer"
                 onClick={()=>navigate(`/owner/venues/${venue.id}/images`)}
                 >
                   {coverImg ? (
                     <img 
                       src={getMediaUrl(coverImg)} 
                       alt={venue.name} 
-                      className="object-cover w-full h-full cursor-pointer"
+                      className="object-cover w-full h-full"
                       
                     />
                   ) : (
@@ -110,9 +110,17 @@ const VenueList = () => {
                       <ImageIcon size={32} />
                     </div>
                   )}
-                  {/* <div className="">
-                    {venue.category?.name || ''}
-                  </div> */}
+                  {venue.status && (
+                    <span className={`absolute top-3 left-3 px-2.5 py-1 text-xs font-bold rounded-full shadow-sm ${
+                      venue.status === 'APPROVED'
+                        ? 'bg-green-100 text-green-700'
+                        : venue.status === 'REJECTED' || venue.status === 'SUSPENDED'
+                          ? 'bg-red-100 text-red-700'
+                          : 'bg-yellow-100 text-yellow-700'
+                    }`}>
+                      {venue.status}
+                    </span>
+                  )}
                 </div>
 
                 {/* Content Section */}
@@ -136,6 +144,12 @@ const VenueList = () => {
                     <span className="font-semibold text-gray-900">{venue.units?.length || 0}</span> Bookable Units inside
                   </div>
 
+                  {venue.status === 'REJECTED' && venue.rejection_reason && (
+                    <div className="text-xs text-red-700 bg-red-50 border border-red-200 p-2 rounded mb-4">
+                      <strong>Rejected:</strong> {venue.rejection_reason}
+                    </div>
+                  )}
+
                   {/* Action Buttons */}
                   <div className="mt-auto flex items-center justify-between gap-2 pt-4 border-t border-gray-100">
                     <Link 
@@ -147,6 +161,13 @@ const VenueList = () => {
                     </Link>
                     
                     <div className="flex gap-2">
+                      <Link 
+                        to={`/owner/venues/${venue.id}/images`}
+                        title="Manage Gallery"
+                        className="p-1.5 text-gray-500 hover:text-purple-600 hover:bg-purple-50 rounded transition-colors"
+                      >
+                        <ImageIcon size={20} />
+                      </Link>
                       <Link 
                         to={`/owner/venues/${venue.id}/units`}
                         title="Manage Units"

@@ -48,11 +48,12 @@ class BookingService:
         customer_email,
         customer_phone,
         special_request="",
+        allow_expired_hold=False,
     ):
         if booking_hold is None:
             raise BookingHoldExists(detail="Booking hold not found.")
 
-        if BookingHoldService.is_expired(booking_hold):
+        if not allow_expired_hold and BookingHoldService.is_expired(booking_hold):
             raise BookingHoldExists(detail="Booking hold expired.")
 
         venue_unit = lock_venue_unit(booking_hold._venue_unit_id)
@@ -62,6 +63,7 @@ class BookingService:
             start_datetime=booking_hold.start_datetime,
             end_datetime=booking_hold.end_datetime,
             exclude_hold_id=booking_hold.id,
+            exclude_customer_id=customer.id,
         )
 
         pricing_data = calculate_booking_pricing(
@@ -106,6 +108,12 @@ class BookingService:
         )
 
         BookingHoldService.release_hold(booking_hold)
+        BookingHoldService.release_customer_overlapping_holds(
+            venue_unit.id,
+            customer.id,
+            booking_hold.start_datetime,
+            booking_hold.end_datetime,
+        )
 
         return booking
 
@@ -160,10 +168,6 @@ class BookingService:
             raise BookingPolicyViolation(
                 detail=f"Cannot cancel a booking with status '{booking.status}'."
             )
-
-        booking.cancelled_at = timezone.now()
-        booking.cancellation_reason = reason
-        booking.save(update_fields=["cancelled_at", "cancellation_reason", "updated_at"])
 
         return cls.update_status(
             booking=booking,

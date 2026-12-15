@@ -141,7 +141,8 @@ const VenueCreate = () => {
     setError(null);
 
     try {
-      const slug = formData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+      const baseSlug = formData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+      const slug = baseSlug || `venue-${Date.now()}`;
       
       const payload = {
         ...formData,
@@ -168,6 +169,7 @@ const VenueCreate = () => {
           ));
         } catch (ruleErr) {
           console.error("Failed to save some rules, but venue was created:", ruleErr);
+          alert("Venue created, but some rules failed to save. You can add them from Edit Venue.");
         }
       }
 

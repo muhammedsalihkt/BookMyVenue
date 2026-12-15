@@ -299,3 +299,91 @@ class VenuesSecurityValidationAndFilterTests(APITestCase):
         self.venue_a.save(update_fields=["is_active"])
         detail_resp = self.client.get(f"/api/venue/{self.venue_a.id}/")
         self.assertEqual(detail_resp.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_serializer_validations_and_public_fields_and_ist_in_progress_filter(self):
+        from zoneinfo import ZoneInfo
+        from apps.bookings.models import Booking, BookingUnit
+
+        # 1. List and detail serializer fields
+        self.venue_a.is_featured = True
+        self.venue_a.save(update_fields=["is_featured"])
+        list_resp = self.client.get("/api/venue/")
+        self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(list_resp.data["results"][0]["is_featured"])
+
+        detail_resp = self.client.get(f"/api/venue/{self.venue_a.id}/")
+        self.assertEqual(detail_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_resp.data["status"], "APPROVED")
+        self.assertEqual(len(detail_resp.data["amenity_details"]), 1)
+        self.assertEqual(detail_resp.data["amenity_details"][0]["id"], str(self.amenity.id))
+
+        # 2. Owner serializer validations for capacity, pricing, and inverted operating hours
+        self.client.force_authenticate(user=self.owner_a_user)
+        bad_cap = self.client.post(
+            "/api/venue/owner/units/",
+            {"venue": str(self.venue_a.id), "name": "Zero Cap", "capacity": 0},
+            format="json",
+        )
+        self.assertEqual(bad_cap.status_code, status.HTTP_400_BAD_REQUEST)
+
+        u2 = VenueUnit.objects.create(venue=self.venue_a, name="U2", capacity=10)
+        bad_price = self.client.post(
+            "/api/venue/owner/pricing/",
+            {"venue_unit": str(u2.id), "base_price": "-100.00", "security_deposit": "0.00"},
+            format="json",
+        )
+        self.assertEqual(bad_price.status_code, status.HTTP_400_BAD_REQUEST)
+
+        bad_hours = self.client.post(
+            "/api/venue/owner/operating-hours/",
+            {
+                "venue_unit": str(u2.id),
+                "day_of_week": 0,
+                "opening_time": "21:00:00",
+                "closing_time": "09:00:00",
+                "is_closed": False,
+            },
+            format="json",
+        )
+        self.assertEqual(bad_hours.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 3. Verify IST vs UTC extraction for an in-progress booking today in VenueFilter
+        from unittest.mock import patch
+
+        ist = ZoneInfo("Asia/Kolkata")
+        fixed_now_ist = datetime.datetime(2027, 1, 15, 18, 0, tzinfo=ist)
+        today_ist = fixed_now_ist.date()
+        VenueOperatingHour.objects.filter(venue_unit=self.unit_a, day_of_week=today_ist.weekday()).update(
+            opening_time=datetime.time(0, 0),
+            closing_time=datetime.time(23, 59),
+        )
+        cust = User.objects.create_user(email="filtercust@venues.com", password=self.password)
+        b = Booking.objects.create(
+            booking_number="BMVFILT001",
+            customer=cust,
+            venue=self.venue_a,
+            booking_type="HOURLY",
+            booking_date=today_ist,
+            total_amount=Decimal("5000.00"),
+            advance_amount=Decimal("1000.00"),
+            remaining_amount=Decimal("4000.00"),
+            customer_name="Filter",
+            customer_email="filtercust@venues.com",
+            customer_phone="",
+            status="CONFIRMED",
+        )
+        BookingUnit.objects.create(
+            booking=b,
+            venue_unit=self.unit_a,
+            start_datetime=fixed_now_ist - timedelta(minutes=30),
+            end_datetime=datetime.datetime.combine(today_ist, datetime.time(23, 30), tzinfo=ist),
+            duration_minutes=60,
+            unit_price=Decimal("5000.00"),
+            subtotal=Decimal("5000.00"),
+        )
+        # Only 29 minutes remain after 23:30 while min_dur=60 -> must be excluded.
+        # (Before the fix, UTC extraction treated 23:30 IST as 18:00 UTC and wrongly left 5h59m open.)
+        with patch("apps.venues.filters.timezone.now", return_value=fixed_now_ist):
+            filt_resp = self.client.get(f"/api/venue/?available_date={today_ist.isoformat()}")
+        self.assertEqual(filt_resp.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(filt_resp.data["results"]), 0)

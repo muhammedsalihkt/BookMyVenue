@@ -59,6 +59,9 @@ class AvailabilityService:
         if venue_unit.venue.status != "APPROVED":
             raise BookingPolicyViolation(detail="Venue is not approved.")
 
+        if not hasattr(venue_unit, "pricing"):
+            raise BookingPolicyViolation(detail="Venue unit pricing is not configured.")
+
     @staticmethod
     def validate_operating_hours(venue_unit, start_datetime, end_datetime):
         local_start = to_venue_local(start_datetime, venue_unit.venue)
@@ -147,19 +150,28 @@ class AvailabilityService:
             raise VenueBlocked()
 
     @staticmethod
-    def validate_booking_hold(venue_unit, start_datetime, end_datetime, exclude_hold_id=None):
+    def validate_booking_hold(
+        venue_unit,
+        start_datetime,
+        end_datetime,
+        exclude_hold_id=None,
+        exclude_customer_id=None,
+    ):
         cache_key = f"venue_unit_{venue_unit.id}_holds"
         active_holds = cache.get(cache_key, [])
         now_ts = timezone.now().timestamp()
 
         policy = getattr(venue_unit, "booking_policy", None)
-        buffer_secs = (policy.buffer_minutes * 60) if policy else 0
+        is_full_day = policy and policy.booking_mode == "FULL_DAY"
+        buffer_secs = 0 if is_full_day or not policy else policy.buffer_minutes * 60
         req_start_ts = start_datetime.timestamp()
         req_end_ts = end_datetime.timestamp()
 
         for hold in active_holds:
             if hold["expires_at"] > now_ts:
                 if exclude_hold_id and hold["id"] == str(exclude_hold_id):
+                    continue
+                if exclude_customer_id and str(hold.get("customer_id")) == str(exclude_customer_id):
                     continue
                 if (
                     req_start_ts < hold["end_datetime"] + buffer_secs
@@ -194,6 +206,8 @@ class AvailabilityService:
         exclude_booking_id=None,
     ):
         policy = venue_unit.booking_policy
+        if policy.booking_mode == "FULL_DAY":
+            return
         buffer_td = timedelta(minutes=policy.buffer_minutes)
         if buffer_td <= timedelta(0):
             return
@@ -220,6 +234,7 @@ class AvailabilityService:
         end_datetime,
         exclude_hold_id=None,
         exclude_booking_id=None,
+        exclude_customer_id=None,
     ):
         tz = get_venue_timezone(venue_unit.venue)
         if timezone.is_naive(start_datetime):
@@ -236,7 +251,13 @@ class AvailabilityService:
         cls.validate_operating_hours(venue_unit, start_datetime, end_datetime)
         cls.validate_booking_policy(venue_unit, start_datetime, end_datetime)
         cls.validate_blocked_period(venue_unit, start_datetime, end_datetime)
-        cls.validate_booking_hold(venue_unit, start_datetime, end_datetime, exclude_hold_id)
+        cls.validate_booking_hold(
+            venue_unit,
+            start_datetime,
+            end_datetime,
+            exclude_hold_id=exclude_hold_id,
+            exclude_customer_id=exclude_customer_id,
+        )
         cls.validate_existing_booking(
             venue_unit, start_datetime, end_datetime, exclude_booking_id=exclude_booking_id
         )

@@ -7,6 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.bookings.exceptions import BookingHoldExists
+from apps.bookings.models import Payment
 from apps.venues.models import VenueUnit
 
 from .availability_service import AvailabilityService, get_venue_timezone, lock_venue_unit
@@ -55,27 +56,42 @@ class BookingHoldService:
             venue_unit=venue_unit,
             start_datetime=start_datetime,
             end_datetime=end_datetime,
+            exclude_customer_id=customer.id,
         )
 
         cache_key = f"venue_unit_{venue_unit.id}_holds"
         active_holds = cache.get(cache_key, [])
         now_ts = timezone.now().timestamp()
-        buffer_secs = venue_unit.booking_policy.buffer_minutes * 60
+        is_full_day = venue_unit.booking_policy.booking_mode == "FULL_DAY"
+        buffer_secs = 0 if is_full_day else venue_unit.booking_policy.buffer_minutes * 60
         req_start_ts = start_datetime.timestamp()
         req_end_ts = end_datetime.timestamp()
 
         valid_holds = []
+        superseded_hold_ids = []
         for hold in active_holds:
             if hold["expires_at"] < now_ts:
                 continue
 
-            valid_holds.append(hold)
-
-            if (
+            overlaps = (
                 req_start_ts < hold["end_datetime"] + buffer_secs
                 and req_end_ts > hold["start_datetime"] - buffer_secs
-            ):
+            )
+            if overlaps:
+                # Replace the same customer's abandoned unpaid hold so modal dismissal never locks them out.
+                if str(hold.get("customer_id")) == str(customer.id):
+                    has_paid = Payment.objects.filter(
+                        booking_hold_id=hold["id"], status="SUCCESS"
+                    ).exists()
+                    if not has_paid:
+                        superseded_hold_ids.append(hold["id"])
+                        continue
                 raise BookingHoldExists(detail="Someone is currently booking this slot.")
+
+            valid_holds.append(hold)
+
+        for old_id in superseded_hold_ids:
+            cache.delete(f"hold_{old_id}")
 
         hold_id = str(uuid.uuid4())
         expires_at = now_ts + cls.HOLD_DURATION_SECONDS
@@ -116,6 +132,38 @@ class BookingHoldService:
         remaining = [h for h in active_holds if str(h.get("id")) != hold_id]
         if remaining:
             now_ts = timezone.now().timestamp()
+            max_ttl = max(int(max(h["expires_at"] - now_ts, 1)) for h in remaining)
+            cache.set(cache_key, remaining, timeout=max_ttl)
+        else:
+            cache.delete(cache_key)
+
+    @staticmethod
+    def release_customer_overlapping_holds(venue_unit_id, customer_id, start_datetime, end_datetime):
+        cache_key = f"venue_unit_{venue_unit_id}_holds"
+        active_holds = cache.get(cache_key, [])
+        if not active_holds:
+            return
+
+        now_ts = timezone.now().timestamp()
+        req_start_ts = start_datetime.timestamp()
+        req_end_ts = end_datetime.timestamp()
+        remaining = []
+        removed_ids = []
+
+        for hold in active_holds:
+            if hold["expires_at"] < now_ts:
+                removed_ids.append(hold["id"])
+                continue
+            overlaps = req_start_ts < hold["end_datetime"] and req_end_ts > hold["start_datetime"]
+            if overlaps and str(hold.get("customer_id")) == str(customer_id):
+                removed_ids.append(hold["id"])
+                continue
+            remaining.append(hold)
+
+        for removed_id in removed_ids:
+            cache.delete(f"hold_{removed_id}")
+
+        if remaining:
             max_ttl = max(int(max(h["expires_at"] - now_ts, 1)) for h in remaining)
             cache.set(cache_key, remaining, timeout=max_ttl)
         else:

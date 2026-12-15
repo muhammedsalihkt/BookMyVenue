@@ -55,6 +55,7 @@ const VenueSearchList = () => {
   }, []);
 
   useEffect(() => {
+    let active = true;
     const fetchFilteredVenues = async () => {
       setLoading(true);
       try {
@@ -79,6 +80,7 @@ const VenueSearchList = () => {
         });
 
         const response = await api.get(`venue/?${params.toString()}`);
+        if (!active) return;
         setVenues(response.data.results || response.data); 
         
         if (response.data.count !== undefined) {
@@ -88,9 +90,9 @@ const VenueSearchList = () => {
           setTotalItems((response.data.results || response.data).length);
         }
       } catch (error) {
-        console.error("Error fetching venues:", error);
+        if (active) console.error("Error fetching venues:", error);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
@@ -98,7 +100,10 @@ const VenueSearchList = () => {
       fetchFilteredVenues();
     }, 500);
 
-    return () => clearTimeout(delayDebounceFn);
+    return () => {
+      active = false;
+      clearTimeout(delayDebounceFn);
+    };
   }, [filters, currentPage]); 
 
   const handleFilterChange = (e) => {
@@ -295,13 +300,27 @@ const VenueSearchList = () => {
           </div>
 
           <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider mb-4 text-slate-500 dark:text-slate-400">
-              Max Price ({filters.max_price ? `₹${filters.max_price}` : 'Any'})
-            </h4>
+            <div className="flex justify-between items-center mb-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Max Price ({filters.max_price ? `₹${filters.max_price}` : 'Any'})
+              </h4>
+              {filters.max_price && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentPage(1);
+                    setFilters(prev => ({ ...prev, max_price: '' }));
+                  }}
+                  className="text-xs font-semibold text-pink-600 hover:underline"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
             <input 
               type="range" 
               name="max_price"
-              min="5000" max="200000" step="5000"
+              min="500" max="200000" step="500"
               value={filters.max_price || 200000}
               onChange={handleFilterChange}
               className="w-full accent-pink-600 cursor-pointer"
@@ -331,7 +350,21 @@ const VenueSearchList = () => {
           </div>
 
           <div>
-            <h4 className="text-xs font-bold uppercase tracking-wider mb-4 text-slate-500 dark:text-slate-400">Rating</h4>
+            <div className="flex justify-between items-center mb-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rating</h4>
+              {filters.min_rating && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentPage(1);
+                    setFilters(prev => ({ ...prev, min_rating: '' }));
+                  }}
+                  className="text-xs font-semibold text-pink-600 hover:underline"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
             <div className="space-y-3">
               {[4.5, 4.0, 3.0].map(rating => (
                 <label key={rating} className="flex items-center gap-3 cursor-pointer group">

@@ -105,12 +105,8 @@ export default function ProfilePage() {
     const payload = new FormData();
     payload.append('first_name', formData.first_name || '');
     payload.append('last_name', formData.last_name || '');
-    if (formData.date_of_birth) {
-      payload.append('date_of_birth', formData.date_of_birth);
-    }
-    if (formData.gender) {
-      payload.append('gender', formData.gender);
-    }
+    payload.append('date_of_birth', formData.date_of_birth || '');
+    payload.append('gender', formData.gender || '');
     payload.append('default_city', formData.default_city || '');
     payload.append('default_district', formData.default_district || '');
     

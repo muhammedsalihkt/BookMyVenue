@@ -294,9 +294,13 @@ class VenueFilter(filters.FilterSet):
             .annotate(
                 in_progress_end_mins=Case(
                     When(
+                        in_progress_end=day_end,
+                        then=Value(1440) + F("buffer_mins"),
+                    ),
+                    When(
                         in_progress_end__isnull=False,
-                        then=ExtractHour("in_progress_end") * 60
-                        + ExtractMinute("in_progress_end")
+                        then=ExtractHour("in_progress_end", tzinfo=DEFAULT_VENUE_TZ) * 60
+                        + ExtractMinute("in_progress_end", tzinfo=DEFAULT_VENUE_TZ)
                         + F("buffer_mins"),
                     ),
                     default=Value(0),

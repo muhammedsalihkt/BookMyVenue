@@ -209,6 +209,28 @@ const VenueUnitManagement = () => {
     const maxDur = parseInt(sanitizedPolicy.maximum_duration_minutes);
 
     // --- FRONTEND VALIDATION & SANITIZATION ---
+    const capacityNum = parseInt(unitData.capacity, 10);
+    if (!capacityNum || capacityNum < 1) {
+      toast.error("Guest capacity must be at least 1.");
+      return;
+    }
+
+    const basePriceNum = parseFloat(pricingData.base_price);
+    const depositNum = parseFloat(pricingData.security_deposit || '0');
+    const advancePctNum = parseInt(pricingData.advance_payment_percentage || '0', 10);
+    if (Number.isNaN(basePriceNum) || basePriceNum <= 0) {
+      toast.error("Base price must be greater than 0.");
+      return;
+    }
+    if (Number.isNaN(depositNum) || depositNum < 0) {
+      toast.error("Security deposit cannot be negative.");
+      return;
+    }
+    if (Number.isNaN(advancePctNum) || advancePctNum < 0 || advancePctNum > 100) {
+      toast.error("Advance payment percentage must be between 0 and 100.");
+      return;
+    }
+
     if (sanitizedPolicy.booking_mode === 'FULL_DAY' || sanitizedPolicy.booking_mode === 'FIXED_SLOT') {
       sanitizedPolicy.minimum_duration_minutes = (!minDur || minDur < 0) ? 0 : minDur;
       sanitizedPolicy.maximum_duration_minutes = (!maxDur || maxDur < 0) ? 0 : maxDur;
@@ -236,6 +258,33 @@ const VenueUnitManagement = () => {
           toast.error("All fixed slots must have a valid Start Time and End Time.");
           return;
         }
+        if (fixedSlots[i].start_time >= fixedSlots[i].end_time) {
+          toast.error("Each fixed slot's End Time must be after its Start Time.");
+          return;
+        }
+      }
+    }
+
+    for (let i = 0; i < operatingHours.length; i++) {
+      const hr = operatingHours[i];
+      if (!hr.is_closed) {
+        if (!hr.opening_time || !hr.closing_time) {
+          toast.error(`Please provide opening and closing times for ${daysOfWeek[i]}.`);
+          return;
+        }
+        const isMidnightClose = hr.closing_time === '00:00' || hr.closing_time === '00:00:00';
+        if (!isMidnightClose && hr.opening_time >= hr.closing_time) {
+          toast.error(`Closing time must be after opening time for ${daysOfWeek[i]}.`);
+          return;
+        }
+      }
+    }
+
+    for (let i = 0; i < blockedPeriods.length; i++) {
+      const bp = blockedPeriods[i];
+      if (!bp.start_datetime || !bp.end_datetime || new Date(bp.start_datetime) >= new Date(bp.end_datetime)) {
+        toast.error("Each blocked period's end datetime must be after its start datetime.");
+        return;
       }
     }
 
@@ -244,47 +293,76 @@ const VenueUnitManagement = () => {
     try {
       let currentUnitId = editingUnitId;
 
-      if (editingUnitId) {
-        await api.patch(`venue/owner/units/${currentUnitId}/`, { ...unitData, capacity: parseInt(unitData.capacity) });
-        
-        if (pricingData.id) await api.patch(`venue/owner/pricing/${pricingData.id}/`, pricingData);
-        else await api.post('venue/owner/pricing/', { venue_unit: currentUnitId, ...pricingData });
-
-        if (sanitizedPolicy.id) await api.patch(`venue/owner/booking-policies/${sanitizedPolicy.id}/`, sanitizedPolicy);
-        else await api.post('venue/owner/booking-policies/', { venue_unit: currentUnitId, ...sanitizedPolicy });
+      if (currentUnitId) {
+        await api.patch(`venue/owner/units/${currentUnitId}/`, { ...unitData, capacity: capacityNum });
       } else {
-        const unitRes = await api.post('venue/owner/units/', { venue: venueId, ...unitData, capacity: parseInt(unitData.capacity) });
+        const unitRes = await api.post('venue/owner/units/', { venue: venueId, ...unitData, capacity: capacityNum });
         currentUnitId = unitRes.data.id;
-        
-        await api.post('venue/owner/pricing/', { venue_unit: currentUnitId, ...pricingData });
-        await api.post('venue/owner/booking-policies/', { venue_unit: currentUnitId, ...sanitizedPolicy });
+        setEditingUnitId(currentUnitId);
       }
 
-      const hrRequests = operatingHours.map(hours => {
-        if (hours.id) return api.patch(`venue/owner/operating-hours/${hours.id}/`, hours);
-        return api.post('venue/owner/operating-hours/', { venue_unit: currentUnitId, ...hours });
-      });
-      
-      const bpRequests = blockedPeriods.map(bp => {
+      if (pricingData.id) {
+        await api.patch(`venue/owner/pricing/${pricingData.id}/`, pricingData);
+      } else {
+        const pricingRes = await api.post('venue/owner/pricing/', { venue_unit: currentUnitId, ...pricingData });
+        setPricingData(pricingRes.data);
+      }
+
+      if (sanitizedPolicy.id) {
+        await api.patch(`venue/owner/booking-policies/${sanitizedPolicy.id}/`, sanitizedPolicy);
+      } else {
+        const policyRes = await api.post('venue/owner/booking-policies/', { venue_unit: currentUnitId, ...sanitizedPolicy });
+        setPolicyData(policyRes.data);
+      }
+
+      const hrPromises = operatingHours.map(hours =>
+        hours.id
+          ? api.patch(`venue/owner/operating-hours/${hours.id}/`, hours)
+          : api.post('venue/owner/operating-hours/', { venue_unit: currentUnitId, ...hours })
+      );
+
+      const bpPromises = blockedPeriods.map(bp => {
         const bpPayload = {
           ...bp,
           start_datetime: toIsoWithLocalOffset(bp.start_datetime),
           end_datetime: toIsoWithLocalOffset(bp.end_datetime),
         };
-        if (bp.id) return api.patch(`venue/owner/blocked-periods/${bp.id}/`, bpPayload);
-        return api.post('venue/owner/blocked-periods/', { venue_unit: currentUnitId, ...bpPayload });
+        return bp.id
+          ? api.patch(`venue/owner/blocked-periods/${bp.id}/`, bpPayload)
+          : api.post('venue/owner/blocked-periods/', { venue_unit: currentUnitId, ...bpPayload });
       });
 
-      // NEW: Fixed Slot Requests
-      let fsRequests = [];
+      const fsPromises =
+        sanitizedPolicy.booking_mode === 'FIXED_SLOT'
+          ? fixedSlots.map(fs =>
+              fs.id
+                ? api.patch(`venue/owner/fixed-slots/${fs.id}/`, fs)
+                : api.post('venue/owner/fixed-slots/', { venue_unit: currentUnitId, ...fs })
+            )
+          : [];
+
+      const [hrResults, bpResults, fsResults] = await Promise.all([
+        Promise.allSettled(hrPromises),
+        Promise.allSettled(bpPromises),
+        Promise.allSettled(fsPromises),
+      ]);
+
+      setOperatingHours(prev =>
+        prev.map((hr, idx) => (hrResults[idx]?.status === 'fulfilled' ? hrResults[idx].value.data : hr))
+      );
+      setBlockedPeriods(prev =>
+        prev.map((bp, idx) => (bpResults[idx]?.status === 'fulfilled' ? bpResults[idx].value.data : bp))
+      );
       if (sanitizedPolicy.booking_mode === 'FIXED_SLOT') {
-        fsRequests = fixedSlots.map(fs => {
-          if (fs.id) return api.patch(`venue/owner/fixed-slots/${fs.id}/`, fs);
-          return api.post('venue/owner/fixed-slots/', { venue_unit: currentUnitId, ...fs });
-        });
+        setFixedSlots(prev =>
+          prev.map((fs, idx) => (fsResults[idx]?.status === 'fulfilled' ? fsResults[idx].value.data : fs))
+        );
       }
 
-      await Promise.all([...hrRequests, ...bpRequests, ...fsRequests]);
+      const firstRejected = [...hrResults, ...bpResults, ...fsResults].find(r => r.status === 'rejected');
+      if (firstRejected) {
+        throw firstRejected.reason;
+      }
 
       toast.success(editingUnitId ? "Space updated successfully!" : "Space created successfully!");
       resetForm();
@@ -377,7 +455,7 @@ const VenueUnitManagement = () => {
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Guest Capacity *</label>
-                <input type="number" required value={unitData.capacity} onChange={e => setUnitData({...unitData, capacity: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />
+                <input type="number" min="1" required value={unitData.capacity} onChange={e => setUnitData({...unitData, capacity: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Status</label>
@@ -397,16 +475,18 @@ const VenueUnitManagement = () => {
             <h3 className="text-lg font-semibold flex items-center gap-2"><IndianRupee size={20} className="text-green-600"/> Pricing Rules</h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-sm font-medium mb-1">Base Price (₹) *</label>
-                <input type="number" required value={pricingData.base_price} onChange={e => setPricingData({...pricingData, base_price: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />
+                <label className="block text-sm font-medium mb-1">
+                  {policyData.booking_mode === 'HOURLY' ? 'Base Price per 30 mins (₹) *' : 'Base Price (₹) *'}
+                </label>
+                <input type="number" min="0.01" step="0.01" required value={pricingData.base_price} onChange={e => setPricingData({...pricingData, base_price: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Security Deposit (₹)</label>
-                <input type="number" value={pricingData.security_deposit} onChange={e => setPricingData({...pricingData, security_deposit: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />
+                <input type="number" min="0" step="0.01" value={pricingData.security_deposit} onChange={e => setPricingData({...pricingData, security_deposit: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">Advance Payment (%)</label>
-                <input type="number" max="100" value={pricingData.advance_payment_percentage} onChange={e => setPricingData({...pricingData, advance_payment_percentage: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />
+                <input type="number" min="0" max="100" value={pricingData.advance_payment_percentage} onChange={e => setPricingData({...pricingData, advance_payment_percentage: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />
               </div>
             </div>
           </div>
@@ -423,26 +503,34 @@ const VenueUnitManagement = () => {
                 </select>
               </div>
               
-              <div>
-                <label className="block text-sm font-medium mb-1">Min Duration (Minutes)</label>
-                <input 
-                  type="number" 
-                  value={policyData.minimum_duration_minutes} 
-                  onChange={e => setPolicyData({...policyData, minimum_duration_minutes: e.target.value})} 
-                  placeholder="e.g. 60"
-                  className="w-full px-4 py-2 bg-gray-50 border rounded-lg" 
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1">Max Duration (Minutes)</label>
-                <input 
-                  type="number" 
-                  value={policyData.maximum_duration_minutes} 
-                  onChange={e => setPolicyData({...policyData, maximum_duration_minutes: e.target.value})} 
-                  placeholder="e.g. 240"
-                  className="w-full px-4 py-2 bg-gray-50 border rounded-lg" 
-                />
-              </div>
+              {policyData.booking_mode === 'HOURLY' && (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Min Duration (Minutes)</label>
+                    <input 
+                      type="number" 
+                      min="30"
+                      step="30"
+                      value={policyData.minimum_duration_minutes} 
+                      onChange={e => setPolicyData({...policyData, minimum_duration_minutes: e.target.value})} 
+                      placeholder="e.g. 60"
+                      className="w-full px-4 py-2 bg-gray-50 border rounded-lg" 
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Max Duration (Minutes)</label>
+                    <input 
+                      type="number" 
+                      min="30"
+                      step="30"
+                      value={policyData.maximum_duration_minutes} 
+                      onChange={e => setPolicyData({...policyData, maximum_duration_minutes: e.target.value})} 
+                      placeholder="e.g. 240"
+                      className="w-full px-4 py-2 bg-gray-50 border rounded-lg" 
+                    />
+                  </div>
+                </>
+              )}
               <div>
                 <label className="block text-sm font-medium mb-1">Buffer Time (Mins between bookings)</label>
                 <input type="number" value={policyData.buffer_minutes} onChange={e => setPolicyData({...policyData, buffer_minutes: e.target.value})} className="w-full px-4 py-2 bg-gray-50 border rounded-lg" />

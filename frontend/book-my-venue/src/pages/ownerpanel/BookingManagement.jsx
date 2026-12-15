@@ -121,7 +121,12 @@ const BookingManagement = () => {
         handleViewDetails(bookingId); 
       }
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Failed to update booking status.");
+      const data = err.response?.data;
+      const msg =
+        data?.detail ||
+        (data && typeof data === 'object' ? Object.values(data).flat().join(' ') : null) ||
+        "Failed to update booking status.";
+      toast.error(msg);
     } finally {
       setIsUpdating(null);
     }
@@ -155,6 +160,22 @@ const BookingManagement = () => {
       minute: '2-digit',
       hour12: true,
     });
+  };
+
+  const formatEndRange = (startString, endString) => {
+    if (!endString) return 'N/A';
+    const endDateObj = new Date(endString);
+    if (startString) {
+      const startDateObj = new Date(startString);
+      if (startDateObj.toDateString() === endDateObj.toDateString()) {
+        return endDateObj.toLocaleTimeString('en-IN', {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        });
+      }
+    }
+    return formatDate(endString);
   };
 
   const getStatusBadge = (status) => {
@@ -375,12 +396,9 @@ const BookingManagement = () => {
                         onChange={(e) => setUpdateStatusValue(e.target.value)}
                         className="flex-1 px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-bold text-gray-700 w-full"
                       >
-                        {/* <option value="PENDING_PAYMENT">Pending (Awaiting Approval)</option> */}
                         <option value="CONFIRMED">Confirmed (Approved)</option>
                         <option value="COMPLETED">Completed (Event Finished)</option>
                         <option value="CANCELLED">Cancelled (By Customer/Owner)</option>
-                        <option value="REFUNDED">Refunded</option>
-                        {/* <option value="FAILED">Failed</option> */}
                       </select>
                       <button 
                         onClick={() => handleUpdateStatus(selectedBooking.id, updateStatusValue)}
@@ -422,7 +440,7 @@ const BookingManagement = () => {
                           </div>
                           <div className="text-right text-sm">
                             <p className="text-gray-900 font-bold">{formatDate(unit.start_datetime)}</p>
-                            <p className="text-gray-500 font-medium mt-0.5">to {formatDate(unit.end_datetime).split(',')[1]}</p>
+                            <p className="text-gray-500 font-medium mt-0.5">to {formatEndRange(unit.start_datetime, unit.end_datetime)}</p>
                           </div>
                         </div>
                       ))}
@@ -449,10 +467,12 @@ const BookingManagement = () => {
                         {selectedBooking.payments.map(payment => (
                           <div key={payment.id} className="flex justify-between items-center text-xs bg-gray-50 border border-gray-100 p-3 rounded-lg mb-2">
                             <div>
-                              <p className="font-bold text-gray-900 mb-0.5">{payment.razorpay_payment_id}</p>
-                              <p className="text-gray-500 font-medium">{formatDate(payment.paid_at)}</p>
+                              <p className="font-bold text-gray-900 mb-0.5">{payment.razorpay_payment_id || payment.razorpay_order_id}</p>
+                              <p className="text-gray-500 font-medium">
+                                {payment.status} {payment.paid_at ? `• ${formatDate(payment.paid_at)}` : ''}
+                              </p>
                             </div>
-                            <span className="text-green-600 font-black text-sm">₹{payment.amount}</span>
+                            <span className={`font-black text-sm ${payment.status === 'SUCCESS' ? 'text-green-600' : 'text-gray-700'}`}>₹{payment.amount}</span>
                           </div>
                         ))}
                       </div>

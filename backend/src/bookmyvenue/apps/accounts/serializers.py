@@ -73,6 +73,15 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
         
         read_only_fields = ['id', 'user']
 
+    def to_internal_value(self, data):
+        if hasattr(data, "copy"):
+            data = data.copy()
+        elif isinstance(data, dict):
+            data = dict(data)
+        if isinstance(data, dict) and data.get("date_of_birth") == "":
+            data["date_of_birth"] = None
+        return super().to_internal_value(data)
+
     def get_application_status(self, obj):
         # 'obj' is the CustomerProfile instance.
         # We use hasattr() to safely check if the reverse OneToOne relationship exists

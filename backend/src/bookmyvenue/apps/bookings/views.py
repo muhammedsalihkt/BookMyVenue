@@ -32,6 +32,7 @@ from .serializers import (
     OwnerBookingSerializer,
     PaymentSerializer,
     RefundSerializer,
+    ReleaseBookingHoldSerializer,
     VerifyPaymentSerializer,
 )
 from .services.availability_service import (
@@ -54,7 +55,9 @@ def _get_active_bookable_unit(unit_id):
         raise ValidationError({"venue_unit": "Invalid venue unit UUID."})
 
     try:
-        unit = VenueUnit.objects.select_related("venue", "booking_policy").get(id=unit_uuid)
+        unit = VenueUnit.objects.select_related("venue", "booking_policy", "pricing").get(
+            id=unit_uuid
+        )
     except VenueUnit.DoesNotExist:
         raise NotFound("Unit not found.")
 
@@ -68,6 +71,9 @@ def _get_active_bookable_unit(unit_id):
 
     if not hasattr(unit, "booking_policy"):
         raise ValidationError({"booking_policy": "Venue unit booking policy is not configured."})
+
+    if not hasattr(unit, "pricing"):
+        raise ValidationError({"pricing": "Venue unit pricing is not configured."})
 
     return unit
 
@@ -195,7 +201,13 @@ class AvailabilityCalendarView(APIView):
         slots = []
         if policy.booking_mode == "FIXED_SLOT":
             fixed_slots = unit.fixed_slots.filter(is_active=True)
+            op_open = operating_hours.opening_time
+            op_close = operating_hours.closing_time
             for f_slot in fixed_slots:
+                if f_slot.start_time < op_open:
+                    continue
+                if op_close != time(0, 0) and f_slot.end_time > op_close:
+                    continue
                 slot_start = datetime.combine(target_dt, f_slot.start_time, tzinfo=tz)
                 slot_end = datetime.combine(target_dt, f_slot.end_time, tzinfo=tz)
                 is_past = target_dt == today_local and slot_start <= now_local
@@ -313,16 +325,27 @@ class BulkAvailabilityCalendarView(APIView):
         for h_start, h_end in hold_ranges:
             unavailable_dates.update(_expand_dates(h_start, h_end))
 
-        today_local = timezone.now().astimezone(tz).date()
+        now_local = timezone.now().astimezone(tz)
+        today_local = now_local.date()
+        current_time_local = now_local.time()
         max_date = today_local + timedelta(days=policy.advance_booking_days)
+        operating_hours_map = {oh.day_of_week: oh for oh in unit.operating_hours.all()}
 
         availability_dict = {}
         current_dt = start_dt
         while current_dt <= end_dt:
             date_str = current_dt.strftime("%Y-%m-%d")
             if policy.booking_mode == "FULL_DAY":
+                oh = operating_hours_map.get(current_dt.weekday())
+                is_open_day = oh is not None and not oh.is_closed
+                if current_dt == today_local:
+                    is_not_past = is_open_day and current_time_local < oh.opening_time
+                else:
+                    is_not_past = current_dt > today_local
+
                 is_available = (
-                    current_dt > today_local
+                    is_open_day
+                    and is_not_past
                     and current_dt <= max_date
                     and current_dt not in unavailable_dates
                 )
@@ -386,6 +409,37 @@ class CreateBookingHoldView(APIView):
         )
 
 
+class ReleaseBookingHoldView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ReleaseBookingHoldSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        hold_id = serializer.validated_data["booking_hold_id"]
+        booking_hold = BookingHoldService.get_hold(hold_id)
+        if not booking_hold:
+            return Response(
+                {"message": "Booking hold already released."},
+                status=status.HTTP_200_OK,
+            )
+
+        if str(booking_hold._customer_id) != str(request.user.id):
+            raise PermissionDenied(detail="You do not have permission to release this hold.")
+
+        if Payment.objects.filter(booking_hold_id=hold_id, status="SUCCESS").exists():
+            return Response(
+                {"detail": "Cannot release a hold with a completed payment."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        BookingHoldService.release_hold(booking_hold)
+        return Response(
+            {"message": "Booking hold released."},
+            status=status.HTTP_200_OK,
+        )
+
+
 class CreatePaymentOrderView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -416,13 +470,11 @@ class VerifyPaymentView(APIView):
         hold_id = serializer.validated_data["booking_hold_id"]
         booking_hold = BookingHoldService.get_hold(hold_id)
 
-        if not booking_hold:
-            raise NotFound(detail="Booking hold not found or has expired.")
-
         booking = PaymentService.verify_and_confirm(
             user=request.user,
             payment_id=serializer.validated_data["payment_id"],
             booking_hold=booking_hold,
+            booking_hold_id=hold_id,
             razorpay_order_id=serializer.validated_data["razorpay_order_id"],
             razorpay_payment_id=serializer.validated_data["razorpay_payment_id"],
             razorpay_signature=serializer.validated_data["razorpay_signature"],
@@ -661,6 +713,8 @@ class OwnerDashboardStatsView(APIView):
             booking_date=today,
         ).count()
 
+        month_start = datetime(now_local.year, now_local.month, 1, tzinfo=tz)
+
         successful_payments = Payment.objects.filter(
             booking__venue__owner=owner_profile,
             status__in=["SUCCESS", "REFUNDED"],
@@ -668,8 +722,7 @@ class OwnerDashboardStatsView(APIView):
         )
         current_month_revenue = (
             successful_payments.filter(
-                created_at__year=now_local.year,
-                created_at__month=now_local.month,
+                created_at__gte=month_start,
             ).aggregate(total=Sum("amount"))["total"]
             or 0.00
         )
@@ -678,35 +731,46 @@ class OwnerDashboardStatsView(APIView):
             effective_cancelled_at=Coalesce("cancelled_at", "updated_at")
         )
         cancelled_this_month = cancelled_bookings.filter(
-            effective_cancelled_at__year=now_local.year,
-            effective_cancelled_at__month=now_local.month,
+            effective_cancelled_at__gte=month_start,
         ).count()
 
         refunded_amount_month = (
             Refund.objects.filter(
                 payment__booking__venue__owner=owner_profile,
                 status="SUCCESS",
-                created_at__year=now_local.year,
-                created_at__month=now_local.month,
+                created_at__gte=month_start,
             ).aggregate(total=Sum("refund_amount"))["total"]
             or 0.00
         )
 
-        recent_cancellations = cancelled_bookings.select_related("venue").order_by(
-            "-effective_cancelled_at"
-        )[:5]
-        recent_cancelled_data = [
-            {
-                "id": str(b.id),
-                "booking_number": b.booking_number,
-                "customer_name": b.customer_name,
-                "venue_name": b.venue.name,
-                "cancelled_at": b.effective_cancelled_at,
-                "refund_amount": str(b.advance_amount or 0),
-                "status": b.status,
-            }
-            for b in recent_cancellations
-        ]
+        recent_cancellations = (
+            cancelled_bookings.select_related("venue")
+            .prefetch_related("payments__refunds")
+            .order_by("-effective_cancelled_at")[:5]
+        )
+        recent_cancelled_data = []
+        for b in recent_cancellations:
+            payments = list(b.payments.all())
+            actual_refunded = sum(
+                r.refund_amount
+                for p in payments
+                for r in p.refunds.all()
+                if r.status == "SUCCESS"
+            )
+            paid_amount = sum(
+                p.amount for p in payments if p.status in ("SUCCESS", "REFUNDED")
+            )
+            recent_cancelled_data.append(
+                {
+                    "id": str(b.id),
+                    "booking_number": b.booking_number,
+                    "customer_name": b.customer_name,
+                    "venue_name": b.venue.name,
+                    "cancelled_at": b.effective_cancelled_at,
+                    "refund_amount": str(actual_refunded if actual_refunded > 0 else paid_amount),
+                    "status": b.status,
+                }
+            )
 
         # Start from the 1st of the month 5 months ago (6 full calendar months including current)
         first_month_index = (now_local.year * 12 + (now_local.month - 1)) - 5

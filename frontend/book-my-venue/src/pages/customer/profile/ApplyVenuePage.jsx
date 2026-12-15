@@ -26,6 +26,7 @@ export default function ApplyVenuePage() {
   const [file, setFile] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [isReapplying, setIsReapplying] = useState(false);
   const fileInputRef = useRef(null);
 
   // Check if user already has an application
@@ -79,6 +80,7 @@ export default function ApplyVenuePage() {
       if (response) {
         const result = await response.data
         setApplicationData(result); // Switch to status view
+        setIsReapplying(false);
       } else {
         setSubmitError("Submission failed. Please check your details and try again.");
       }
@@ -99,8 +101,31 @@ export default function ApplyVenuePage() {
     return <div className={`bmv-app ${theme === 'dark' ? 'bmv-theme-dark' : 'bmv-theme-light'} bmv-loading`}>Loading...</div>;
   }
 
+  const handleStartReapply = () => {
+    if (!applicationData) return;
+    setFormData({
+      business_name: applicationData.business_name || '',
+      owner_name: applicationData.owner_name || '',
+      business_email: applicationData.business_email || '',
+      business_phone: applicationData.business_phone || '',
+      gst_number: applicationData.gst_number || '',
+      pan_number: applicationData.pan_number || '',
+      business_type: applicationData.business_type || '',
+      description: applicationData.description || '',
+      address_line_1: applicationData.address_line_1 || '',
+      address_line_2: applicationData.address_line_2 || '',
+      city: applicationData.city || '',
+      state: applicationData.state || '',
+      postal_code: applicationData.postal_code || '',
+      country: applicationData.country || 'India',
+    });
+    setFile(null);
+    setSubmitError('');
+    setIsReapplying(true);
+  };
+
   // --- SUB-COMPONENT: STATUS VIEW ---
-  if (applicationData) {
+  if (applicationData && !isReapplying) {
     const status = applicationData.application_status;
     let Icon = ClockIcon;
     let title = "Application Pending";
@@ -124,8 +149,11 @@ export default function ApplyVenuePage() {
         <style>{cssStyles}</style>
         <div className={`bmv-app ${theme === 'dark' ? 'bmv-theme-dark' : 'bmv-theme-light'}`}>
           <nav className="bmv-navbar">
-            <div className="bmv-nav-left"><span className="bmv-logo-icon">✓</span><h2 className="bmv-logo-text">BookMyVenue</h2></div>
-            <button className="bmv-icon-btn" onClick={toggleTheme}>{theme === 'dark' ? <SunIcon /> : <MoonIcon />}</button>
+            <div className="bmv-nav-left" style={{ cursor: 'pointer' }} onClick={() => navigate('/')}><span className="bmv-logo-icon">✓</span><h2 className="bmv-logo-text">BookMyVenue</h2></div>
+            <div className="bmv-nav-right" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <button type="button" className="bmv-icon-btn" style={{ width: 'auto', padding: '0 14px', borderRadius: '8px', fontSize: '13px', fontWeight: 600 }} onClick={() => navigate('/customer-profile')}>Profile</button>
+              <button className="bmv-icon-btn" onClick={toggleTheme}>{theme === 'dark' ? <SunIcon /> : <MoonIcon />}</button>
+            </div>
           </nav>
 
           <main className="bmv-container bmv-status-container">
@@ -143,6 +171,10 @@ export default function ApplyVenuePage() {
 
               {status === "APPROVED" && (
                 <button className="bmv-btn-primary bmv-w-full" style={{marginTop: '24px'}} onClick={()=>navigate('/owner/dashboard')}>Go to Owner Dashboard</button>
+              )}
+
+              {status === "REJECTED" && (
+                <button className="bmv-btn-primary bmv-w-full" style={{marginTop: '24px'}} onClick={handleStartReapply}>Edit & Reapply</button>
               )}
               
               <div className="bmv-status-details">
@@ -164,11 +196,12 @@ export default function ApplyVenuePage() {
       <div className={`bmv-app ${theme === 'dark' ? 'bmv-theme-dark' : 'bmv-theme-light'}`}>
         
         <nav className="bmv-navbar">
-          <div className="bmv-nav-left">
+          <div className="bmv-nav-left" style={{ cursor: 'pointer' }} onClick={() => navigate('/')}>
             <span className="bmv-logo-icon">✓</span>
             <h2 className="bmv-logo-text">BookMyVenue</h2>
           </div>
-          <div className="bmv-nav-right">
+          <div className="bmv-nav-right" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <button type="button" className="bmv-icon-btn" style={{ width: 'auto', padding: '0 14px', borderRadius: '8px', fontSize: '13px', fontWeight: 600 }} onClick={() => navigate('/customer-profile')}>Profile</button>
             <button className="bmv-icon-btn" onClick={toggleTheme}>
               {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
             </button>
@@ -278,9 +311,14 @@ export default function ApplyVenuePage() {
               </div>
             </div>
 
-            <div className="bmv-form-actions">
+            <div className="bmv-form-actions" style={{ gap: '12px' }}>
+              {isReapplying && (
+                <button type="button" className="bmv-icon-btn" style={{ width: 'auto', padding: '14px 24px', borderRadius: '8px', height: 'auto', fontSize: '15px', fontWeight: 600 }} onClick={() => setIsReapplying(false)}>
+                  Cancel
+                </button>
+              )}
               <button type="submit" className="bmv-btn-primary" disabled={isSubmitting}>
-                {isSubmitting ? 'Submitting Application...' : 'Submit Application'}
+                {isSubmitting ? 'Submitting Application...' : isReapplying ? 'Resubmit Application' : 'Submit Application'}
               </button>
             </div>
 

@@ -1,3 +1,5 @@
+import datetime
+
 from django.db import transaction
 from django.db.models import Min
 from rest_framework import serializers
@@ -78,7 +80,44 @@ class VenueRuleSerializer(OwnedVenueMixin, serializers.ModelSerializer):
             "description",
         )
 
-class VenueUnitPricingSerializer(serializers.ModelSerializer):
+class PricingValidationMixin:
+    """Shared validation for unit pricing fields."""
+
+    def validate_base_price(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("Base price must be greater than zero.")
+        return value
+
+    def validate_security_deposit(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Security deposit cannot be negative.")
+        return value
+
+    def validate_advance_payment_percentage(self, value):
+        if value < 0 or value > 100:
+            raise serializers.ValidationError("Advance payment percentage must be between 0 and 100.")
+        return value
+
+
+class OperatingHourValidationMixin:
+    """Validates operating hours match VenueOperatingHour.clean()."""
+
+    def validate(self, attrs):
+        is_closed = attrs.get("is_closed", getattr(self.instance, "is_closed", False))
+        opening_time = attrs.get("opening_time", getattr(self.instance, "opening_time", None))
+        closing_time = attrs.get("closing_time", getattr(self.instance, "closing_time", None))
+        if (
+            not is_closed
+            and opening_time is not None
+            and closing_time is not None
+            and closing_time != datetime.time(0, 0)
+            and opening_time >= closing_time
+        ):
+            raise serializers.ValidationError({"closing_time": "Closing time must be after opening time."})
+        return attrs
+
+
+class VenueUnitPricingSerializer(PricingValidationMixin, serializers.ModelSerializer):
 
     class Meta:
         model = VenueUnitPricing
@@ -89,12 +128,8 @@ class VenueUnitPricingSerializer(serializers.ModelSerializer):
             "advance_payment_percentage",
         )
 
-    def validate_advance_payment_percentage(self, value):
-        if value < 0 or value > 100:
-            raise serializers.ValidationError("Advance payment percentage must be between 0 and 100.")
-        return value
 
-class VenueOperatingHourSerializer(serializers.ModelSerializer):
+class VenueOperatingHourSerializer(OperatingHourValidationMixin, serializers.ModelSerializer):
 
     class Meta:
         model = VenueOperatingHour
@@ -221,6 +256,7 @@ class VenueListSerializer(serializers.ModelSerializer):
             "longitude",
             "average_rating",
             "total_reviews",
+            "is_featured",
             "categories_name", 
             "cover_image",
             "starting_price", # Updated field name
@@ -263,6 +299,7 @@ class VenueDetailSerializer(serializers.ModelSerializer):
     )
 
     amenities = serializers.SerializerMethodField()
+    amenity_details = serializers.SerializerMethodField()
 
     class Meta:
         model = Venue
@@ -272,6 +309,8 @@ class VenueDetailSerializer(serializers.ModelSerializer):
             "name",
             "slug",
             "description",
+            "status",
+            "rejection_reason",
             "city",
             "district",
             "country",
@@ -289,11 +328,18 @@ class VenueDetailSerializer(serializers.ModelSerializer):
             "rules",
             "units",
             "amenities",
+            "amenity_details",
         )
 
     def get_amenities(self, obj):
         return [
             amenity.amenity.name
+            for amenity in obj.venueamenity_set.all()
+        ]
+
+    def get_amenity_details(self, obj):
+        return [
+            {"id": str(amenity.amenity_id), "name": amenity.amenity.name}
             for amenity in obj.venueamenity_set.all()
         ]
     
@@ -419,20 +465,21 @@ class VenueUnitCreateSerializer(OwnedVenueMixin, serializers.ModelSerializer):
             "is_active",
         )
 
+    def validate_capacity(self, value):
+        if value < 1:
+            raise serializers.ValidationError("Capacity must be at least 1.")
+        return value
+
 
 class VenueUnitPricingSerializerCreate(
     OwnedVenueUnitMixin,
+    PricingValidationMixin,
     serializers.ModelSerializer,
 ):
 
     class Meta:
         model = VenueUnitPricing
         fields = "__all__"
-
-    def validate_advance_payment_percentage(self, value):
-        if value < 0 or value > 100:
-            raise serializers.ValidationError("Advance payment percentage must be between 0 and 100.")
-        return value
 
 
 class VenueBookingPolicyCreateSerializer(
@@ -457,6 +504,7 @@ class VenueBookingPolicyCreateSerializer(
 
 class VenueOperatingHourCreateSerializer(
     OwnedVenueUnitMixin,
+    OperatingHourValidationMixin,
     serializers.ModelSerializer,
 ):
 

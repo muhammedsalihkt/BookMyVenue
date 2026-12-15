@@ -199,7 +199,7 @@ const BookingDetail = () => {
                 {booking.booking_units.map((unit, idx) => (
                   <div key={unit.id || idx} className="grid grid-cols-1 sm:grid-cols-2 gap-6 pb-6 border-b border-slate-100 dark:border-white/5 last:border-0 last:pb-0">
                     <div className="sm:col-span-2">
-                      <p className="text-sm font-bold uppercase tracking-wider text-pink-600">{unit.venue_unit?.name || 'Venue Unit'}</p>
+                      <p className="text-sm font-bold uppercase tracking-wider text-pink-600">{unit.venue_unit_name || unit.venue_unit?.name || 'Venue Unit'}</p>
                     </div>
 
                     <div className="flex gap-4 items-center">

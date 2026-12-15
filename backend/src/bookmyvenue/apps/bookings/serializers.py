@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -306,6 +308,11 @@ class BookingHoldCreateSerializer(serializers.Serializer):
     end_datetime = serializers.DateTimeField()
 
 
+class ReleaseBookingHoldSerializer(serializers.Serializer):
+
+    booking_hold_id = serializers.UUIDField()
+
+
 class CreatePaymentOrderSerializer(serializers.Serializer):
 
     booking_hold_id = serializers.UUIDField()
@@ -371,27 +378,48 @@ class BookingRescheduleSerializer(serializers.Serializer):
             exclude_booking_id=booking.id,
         )
 
+        pricing_data = calculate_booking_pricing(booking_unit.venue_unit, new_start, new_end)
+        if (
+            booking_unit.venue_unit.booking_policy.booking_mode == "HOURLY"
+            and pricing_data["total_amount"] < booking.advance_amount
+        ):
+            raise serializers.ValidationError(
+                "Rescheduled duration total cannot be less than the already paid advance amount."
+            )
+
         data["_booking_unit"] = booking_unit
+        data["_pricing_data"] = pricing_data
         return data
 
     @transaction.atomic
     def update(self, instance, validated_data):
         booking_unit = validated_data["_booking_unit"]
+        pricing_data = validated_data["_pricing_data"]
         new_start = validated_data["start_datetime"]
         new_end = validated_data["end_datetime"]
 
-        pricing_data = calculate_booking_pricing(booking_unit.venue_unit, new_start, new_end)
         local_start = to_venue_local(new_start, instance.venue)
+        is_hourly = booking_unit.venue_unit.booking_policy.booking_mode == "HOURLY"
 
         booking_unit.start_datetime = new_start
         booking_unit.end_datetime = new_end
         booking_unit.duration_minutes = pricing_data["duration_minutes"]
-        booking_unit.save(
-            update_fields=["start_datetime", "end_datetime", "duration_minutes", "updated_at"]
-        )
+        unit_update_fields = ["start_datetime", "end_datetime", "duration_minutes", "updated_at"]
+        if is_hourly:
+            booking_unit.unit_price = pricing_data["base_price"]
+            booking_unit.subtotal = pricing_data["base_price"]
+            unit_update_fields.extend(["unit_price", "subtotal"])
+        booking_unit.save(update_fields=unit_update_fields)
 
         instance.booking_date = local_start.date()
-        instance.save(update_fields=["booking_date", "updated_at"])
+        booking_update_fields = ["booking_date", "updated_at"]
+        if is_hourly:
+            instance.total_amount = pricing_data["total_amount"]
+            instance.remaining_amount = max(
+                Decimal("0.00"), pricing_data["total_amount"] - instance.advance_amount
+            )
+            booking_update_fields.extend(["total_amount", "remaining_amount"])
+        instance.save(update_fields=booking_update_fields)
 
         request = self.context.get("request")
         changed_by = request.user if request and request.user.is_authenticated else None
