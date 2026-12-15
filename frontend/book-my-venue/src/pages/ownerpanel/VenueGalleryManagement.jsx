@@ -4,6 +4,7 @@ import { ArrowLeft, Image as ImageIcon, Upload, Trash2, Star, AlertCircle } from
 import api from '../../services/api';
 import { getMediaUrl } from '../../utils/media';
 import { SectionLoader } from '../../components/common/LoadingScreen';
+import { optimizeImageForUpload } from '../../utils/imageOptimizer';
 
 const VenueGalleryManagement = () => {
   const { id: venueId } = useParams();
@@ -101,10 +102,15 @@ const VenueGalleryManagement = () => {
 
     setIsUploading(true);
     try {
+      const optimizedImage = await optimizeImageForUpload(selectedFile, {
+        maxDimension: 1920,
+        quality: 0.85,
+      });
+
       // 1. Prepare FormData for multipart/form-data submission
       const formData = new FormData();
       formData.append('venue', venueId);
-      formData.append('image', selectedFile);
+      formData.append('image', optimizedImage);
       formData.append('caption', uploadData.caption);
       formData.append('is_cover', uploadData.is_cover);
 
@@ -202,7 +208,7 @@ const VenueGalleryManagement = () => {
                   <div className="flex flex-col items-center justify-center py-4">
                     <ImageIcon size={32} className="text-gray-400 mb-2" />
                     <p className="text-sm font-medium text-gray-700">Click to browse</p>
-                    <p className="text-xs text-gray-500 mt-1">JPG, PNG up to 5MB</p>
+                    <p className="text-xs text-gray-500 mt-1">JPG, PNG, WebP (auto-optimized to WebP)</p>
                   </div>
                 )}
                 <input 

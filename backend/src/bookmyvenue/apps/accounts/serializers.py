@@ -1,6 +1,11 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
+from bookmyvenue.image_utils import (
+    PROFILE_MAX_DIMENSION,
+    convert_to_webp,
+    optimize_verification_document,
+)
 from .models import OwnerProfile
 
 from .models import (
@@ -82,6 +87,9 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
             data["date_of_birth"] = None
         return super().to_internal_value(data)
 
+    def validate_profile_image(self, value):
+        return convert_to_webp(value, max_dimension=PROFILE_MAX_DIMENSION)
+
     def get_application_status(self, obj):
         # 'obj' is the CustomerProfile instance.
         # We use hasattr() to safely check if the reverse OneToOne relationship exists
@@ -127,6 +135,9 @@ class OwnerApplicationSerializer(serializers.ModelSerializer):
             "rejection_reason",
         )
 
+    def validate_verification_document(self, value):
+        return optimize_verification_document(value)
+
     def create(self, validated_data):
 
         application = OwnerApplication.objects.create(**validated_data)
@@ -148,6 +159,9 @@ class OwnerProfileSerializer(serializers.ModelSerializer):
         model = OwnerProfile
         # We only expose the fields needed for this specific settings tab
         fields = ['owner_name', 'business_email', 'business_phone', 'bio', 'profile_image']
+
+    def validate_profile_image(self, value):
+        return convert_to_webp(value, max_dimension=PROFILE_MAX_DIMENSION)
         
     def update(self, instance, validated_data):
         # Optional: You can add extra validation here if needed

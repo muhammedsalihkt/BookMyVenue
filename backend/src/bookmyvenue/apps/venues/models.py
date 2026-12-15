@@ -3,6 +3,10 @@ import datetime
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from bookmyvenue.image_utils import (
+    VENUE_IMAGE_MAX_DIMENSION,
+    optimize_uncommitted_field_file,
+)
 
 from apps.accounts.models import OwnerProfile, TimeStampedModel
 
@@ -217,6 +221,14 @@ class VenueImage(TimeStampedModel):
 
     class Meta:
         db_table = "venue_images"
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "image" in update_fields:
+            optimize_uncommitted_field_file(
+                self, "image", max_dimension=VENUE_IMAGE_MAX_DIMENSION
+            )
+        super().save(*args, **kwargs)
 
 
 

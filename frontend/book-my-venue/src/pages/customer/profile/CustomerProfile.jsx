@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import api from '../../../services/api';
 import { useNavigate } from 'react-router-dom';
 import { getMediaUrl } from '../../../utils/media';
+import { optimizeImageForUpload } from '../../../utils/imageOptimizer';
 import noProfileImage from '../../../assets/no_profile.jpg';
 import Navbar from '../../../components/navbar/Navbar';
 import LoadingScreen from '../../../components/common/LoadingScreen';
@@ -112,7 +113,11 @@ export default function ProfilePage() {
     payload.append('default_district', formData.default_district || '');
     
     if (imageFile) {
-      payload.append('profile_image', imageFile);
+      const optimizedAvatar = await optimizeImageForUpload(imageFile, {
+        maxDimension: 800,
+        quality: 0.85,
+      });
+      payload.append('profile_image', optimizedAvatar);
     }
 
     try {

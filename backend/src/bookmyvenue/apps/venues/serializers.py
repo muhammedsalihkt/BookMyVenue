@@ -4,6 +4,8 @@ from django.db import transaction
 from django.db.models import Min
 from rest_framework import serializers
 
+from bookmyvenue.image_utils import VENUE_IMAGE_MAX_DIMENSION, convert_to_webp
+
 from .models import (
     VenueCategory,
     Amenity,
@@ -33,7 +35,14 @@ class AmenitySerializer(serializers.ModelSerializer):
 
         read_only_fields = ['created_by']
 
-class VenueImageSerializer(serializers.ModelSerializer):
+class VenueImageWebpMixin:
+    """Normalizes uploaded venue images to WebP during serializer validation."""
+
+    def validate_image(self, value):
+        return convert_to_webp(value, max_dimension=VENUE_IMAGE_MAX_DIMENSION)
+
+
+class VenueImageSerializer(VenueImageWebpMixin, serializers.ModelSerializer):
 
     class Meta:
         model = VenueImage
@@ -519,6 +528,7 @@ class VenueOperatingHourCreateSerializer(
 
 class VenueImageCreateSerializer(
     OwnedVenueMixin,
+    VenueImageWebpMixin,
     serializers.ModelSerializer,
 ):
 

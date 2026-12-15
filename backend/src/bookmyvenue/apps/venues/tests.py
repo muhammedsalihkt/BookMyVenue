@@ -1,7 +1,9 @@
 import datetime
+from io import BytesIO
 import tempfile
 from datetime import timedelta
 from decimal import Decimal
+from PIL import Image
 
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -387,3 +389,40 @@ class VenuesSecurityValidationAndFilterTests(APITestCase):
             filt_resp = self.client.get(f"/api/venue/?available_date={today_ist.isoformat()}")
         self.assertEqual(filt_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(len(filt_resp.data["results"]), 0)
+
+    def test_venue_image_upload_converts_to_webp_and_resizes_large_photos(self):
+        self.client.force_authenticate(user=self.owner_a_user)
+        buf = BytesIO()
+        Image.new("RGB", (2600, 1800), (40, 120, 210)).save(buf, format="JPEG", quality=95)
+        raw_bytes = buf.getvalue()
+        uploaded = SimpleUploadedFile("hall_photo.jpg", raw_bytes, content_type="image/jpeg")
+
+        with tempfile.TemporaryDirectory() as tmp_media, override_settings(
+            MEDIA_ROOT=tmp_media,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            },
+        ):
+            resp = self.client.post(
+                "/api/venue/owner/images/",
+                {"venue": str(self.venue_a.id), "image": uploaded, "is_cover": False},
+                format="multipart",
+            )
+            self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+            venue_img = VenueImage.objects.get(id=resp.data["id"])
+            self.assertTrue(venue_img.image.name.endswith(".webp"))
+            with venue_img.image.open("rb") as f, Image.open(f) as saved_img:
+                self.assertEqual(saved_img.format, "WEBP")
+                self.assertLessEqual(max(saved_img.size), 1920)
+
+            # Toggling is_cover via PATCH leaves the stored WebP file untouched
+            saved_name = venue_img.image.name
+            patch_resp = self.client.patch(
+                f"/api/venue/owner/images/{venue_img.id}/",
+                {"is_cover": True},
+                format="json",
+            )
+            self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
+            venue_img.refresh_from_db()
+            self.assertEqual(venue_img.image.name, saved_name)

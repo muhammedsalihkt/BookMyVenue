@@ -6,6 +6,7 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import api from '../../services/api';
 import { getMediaUrl } from '../../utils/media';
+import { optimizeImageForUpload } from '../../utils/imageOptimizer';
 
 const OwnerSettings = () => {
   const [isLoading, setIsLoading] = useState(true);
@@ -91,7 +92,11 @@ const OwnerSettings = () => {
     
     // Only append image if it's a new File object (not the existing URL string)
     if (profileData.profile_image instanceof File) {
-      formData.append('profile_image', profileData.profile_image);
+      const optimizedAvatar = await optimizeImageForUpload(profileData.profile_image, {
+        maxDimension: 800,
+        quality: 0.85,
+      });
+      formData.append('profile_image', optimizedAvatar);
     }
 
     try {

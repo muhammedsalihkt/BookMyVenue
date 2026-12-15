@@ -4,6 +4,12 @@ from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin, BaseUserManager
 from django.db import models
 from django.utils import timezone
+from bookmyvenue.image_utils import (
+    DOCUMENT_IMAGE_MAX_DIMENSION,
+    DOCUMENT_WEBP_QUALITY,
+    PROFILE_MAX_DIMENSION,
+    optimize_uncommitted_field_file,
+)
 
 
 class UserManager(BaseUserManager):
@@ -100,6 +106,14 @@ class CustomerProfile(TimeStampedModel):
     def __str__(self):
         return f"CustomerProfile({self.user.email})"
 
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "profile_image" in update_fields:
+            optimize_uncommitted_field_file(
+                self, "profile_image", max_dimension=PROFILE_MAX_DIMENSION
+            )
+        super().save(*args, **kwargs)
+
 
 class OwnerApplication(TimeStampedModel):
     STATUS_CHOICES = (
@@ -162,6 +176,18 @@ class OwnerApplication(TimeStampedModel):
     def __str__(self):
         return f"{self.business_name} - {self.user.email}"
 
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "verification_document" in update_fields:
+            optimize_uncommitted_field_file(
+                self,
+                "verification_document",
+                max_dimension=DOCUMENT_IMAGE_MAX_DIMENSION,
+                quality=DOCUMENT_WEBP_QUALITY,
+                allow_pdf=True,
+            )
+        super().save(*args, **kwargs)
+
 
 
 class OwnerProfile(TimeStampedModel):
@@ -205,6 +231,14 @@ class OwnerProfile(TimeStampedModel):
 
     def __str__(self):
         return f"{self.business_name} - {self.user.email}"
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "profile_image" in update_fields:
+            optimize_uncommitted_field_file(
+                self, "profile_image", max_dimension=PROFILE_MAX_DIMENSION
+            )
+        super().save(*args, **kwargs)
 
 
 class EmailVerificationToken(TimeStampedModel):

@@ -1,8 +1,14 @@
+from io import BytesIO
+import tempfile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from apps.accounts.models import OwnerApplication, OwnerProfile, User
+from apps.accounts.models import CustomerProfile, OwnerApplication, OwnerProfile, User
 
 
 class AccountsSecurityAndFlowTests(APITestCase):
@@ -239,3 +245,102 @@ class AccountsSecurityAndFlowTests(APITestCase):
         )
         self.assertEqual(clear_dob.status_code, status.HTTP_200_OK)
         self.assertIsNone(clear_dob.data["date_of_birth"])
+
+    def _make_image_upload(self, name, size=(1600, 1200), fmt="PNG", mode="RGBA", content_type="image/png"):
+        buf = BytesIO()
+        color = (220, 40, 120, 200) if mode == "RGBA" else (220, 40, 120)
+        Image.new(mode, size, color).save(buf, format=fmt)
+        return SimpleUploadedFile(name, buf.getvalue(), content_type=content_type)
+
+    def test_profile_and_owner_verification_images_convert_to_webp_and_pdfs_pass_through(self):
+        with tempfile.TemporaryDirectory() as tmp_media, override_settings(
+            MEDIA_ROOT=tmp_media,
+            STORAGES={
+                "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            },
+        ):
+            # 1. Customer avatar PNG (1600x1200 RGBA) -> resized <= 800 & stored as .webp
+            self.client.force_authenticate(user=self.user)
+            avatar = self._make_image_upload("avatar.png", size=(1600, 1200), fmt="PNG", mode="RGBA")
+            prof_resp = self.client.patch(
+                "/api/auth/profile/",
+                {"profile_image": avatar},
+                format="multipart",
+            )
+            self.assertEqual(prof_resp.status_code, status.HTTP_200_OK)
+            customer_profile = CustomerProfile.objects.get(user=self.user)
+            self.assertTrue(customer_profile.profile_image.name.endswith(".webp"))
+            with customer_profile.profile_image.open("rb") as f, Image.open(f) as saved_img:
+                self.assertEqual(saved_img.format, "WEBP")
+                self.assertLessEqual(max(saved_img.size), 800)
+
+            # Unrelated JSON PATCH keeps existing .webp file intact
+            saved_name = customer_profile.profile_image.name
+            json_patch = self.client.patch(
+                "/api/auth/profile/",
+                {"default_city": "Calicut"},
+                format="json",
+            )
+            self.assertEqual(json_patch.status_code, status.HTTP_200_OK)
+            customer_profile.refresh_from_db()
+            self.assertEqual(customer_profile.profile_image.name, saved_name)
+
+            # 2. Owner application image document -> converted to .webp (<= 2000px)
+            doc_img = self._make_image_upload(
+                "gst_cert.jpg", size=(2400, 1800), fmt="JPEG", mode="RGB", content_type="image/jpeg"
+            )
+            app_payload = {**self._valid_application_payload(), "verification_document": doc_img}
+            app_resp = self.client.post("/api/auth/owner/apply/", app_payload, format="multipart")
+            self.assertEqual(app_resp.status_code, status.HTTP_201_CREATED)
+            app = OwnerApplication.objects.get(user=self.user)
+            self.assertTrue(app.verification_document.name.endswith(".webp"))
+            with app.verification_document.open("rb") as f, Image.open(f) as saved_doc:
+                self.assertEqual(saved_doc.format, "WEBP")
+                self.assertLessEqual(max(saved_doc.size), 2000)
+
+            # 3. Corrupted verification document is rejected
+            self.client.force_authenticate(user=self.other_user)
+            bad_doc = SimpleUploadedFile("bad.pdf", b"not-a-pdf-or-image", content_type="application/pdf")
+            bad_resp = self.client.post(
+                "/api/auth/owner/apply/",
+                {**self._valid_application_payload(), "verification_document": bad_doc},
+                format="multipart",
+            )
+            self.assertEqual(bad_resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+            # 4. Valid PDF verification document passes through untouched
+            pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF"
+            pdf_doc = SimpleUploadedFile("business_reg.pdf", pdf_bytes, content_type="application/pdf")
+            pdf_resp = self.client.post(
+                "/api/auth/owner/apply/",
+                {**self._valid_application_payload(), "verification_document": pdf_doc},
+                format="multipart",
+            )
+            self.assertEqual(pdf_resp.status_code, status.HTTP_201_CREATED)
+            other_app = OwnerApplication.objects.get(user=self.other_user)
+            self.assertTrue(other_app.verification_document.name.endswith(".pdf"))
+
+            # 5. Verified owner profile image -> converted to .webp (<= 800px)
+            owner_profile = OwnerProfile.objects.create(
+                user=self.other_user,
+                business_name="Other Venues",
+                owner_name="Bob",
+                business_email="bob@example.com",
+                business_phone="9876543210",
+                is_verified=True,
+            )
+            owner_img = self._make_image_upload(
+                "owner.jpg", size=(1200, 1200), fmt="JPEG", mode="RGB", content_type="image/jpeg"
+            )
+            owner_resp = self.client.patch(
+                "/api/auth/owner/profile/",
+                {"profile_image": owner_img},
+                format="multipart",
+            )
+            self.assertEqual(owner_resp.status_code, status.HTTP_200_OK)
+            owner_profile.refresh_from_db()
+            self.assertTrue(owner_profile.profile_image.name.endswith(".webp"))
+            with owner_profile.profile_image.open("rb") as f, Image.open(f) as saved_owner_img:
+                self.assertEqual(saved_owner_img.format, "WEBP")
+                self.assertLessEqual(max(saved_owner_img.size), 800)

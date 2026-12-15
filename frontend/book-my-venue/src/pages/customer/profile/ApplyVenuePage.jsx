@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import api from '../../../services/api'
 import { useNavigate } from 'react-router-dom';
 import LoadingScreen from '../../../components/common/LoadingScreen';
+import { optimizeImageForUpload } from '../../../utils/imageOptimizer';
 
 // --- SVG Icons ---
 const MoonIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>;
@@ -78,7 +79,13 @@ export default function ApplyVenuePage() {
 
     const payload = new FormData();
     Object.keys(formData).forEach(key => payload.append(key, formData[key]));
-    if (file) payload.append('verification_document', file);
+    if (file) {
+      const optimizedDoc = await optimizeImageForUpload(file, {
+        maxDimension: 2000,
+        quality: 0.88,
+      });
+      payload.append('verification_document', optimizedDoc);
+    }
 
     try {
       const response = await api.post('auth/owner/apply/', 
